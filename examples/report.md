@@ -91,6 +91,17 @@ The table recalculates the indices' monthly medians with one year omitted. It re
 | 2024 | February | August | January | January | June |
 | 2025 | January | July | January | January | June |
 
+### Exploratory check on 2025
+
+The seasonal allocation uses the median monthly indices from 2022 through 2024, normalized to sum to 100%. The equal-month allocation assigns one twelfth to each month. We used 2025 provincial monthly sales divided by that year's total as the observed shares. The table averages the 12 absolute differences from those shares in percentage points.
+
+| Format | Seasonal share error (pp) | Equal-month share error (pp) | Lower error |
+| --- | --- | --- | --- |
+| Full-service | 0.178 | 0.605 | Seasonal shares |
+| Limited-service | 0.103 | 0.475 | Seasonal shares |
+
+This comparison uses a single held-out year for each format. It evaluates how to split an annual total. Store-level forecasting needs separate validation.
+
 The observed range describes the four study years. It gives no calibrated coverage for future sales. The calculation uses the complete sales history for each study year. Prices, regional demand, business mix, opening days and revisions can make a store's sales differ from the provincial benchmark. Use local records and costs when setting an operating budget.
 
 - [Statistics Canada table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng)

@@ -14,7 +14,7 @@ from zipfile import ZipFile, ZipInfo
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data_report.analysis import SERIES, YEARS, analyze, leave_one_year_out
+from data_report.analysis import SERIES, YEARS, analyze, latest_year_share_holdout, leave_one_year_out
 from data_report.chart_data import render_chart_data
 from data_report.report_facts import (
     ATTRIBUTION,
@@ -48,12 +48,12 @@ def generation_from_latest(output_root):
     return generation
 
 
-def _read_rows(path):
+def read_csv_rows(path):
     with path.open(encoding="utf-8", newline="") as file:
         return list(csv.DictReader(file))
 
 
-def _table(headers, rows):
+def markdown_table(headers, rows):
     return "\n".join([
         "| " + " | ".join(headers) + " |",
         "| " + " | ".join("---" for _ in headers) + " |",
@@ -65,19 +65,24 @@ def _decimal(value, places=1):
     return f"{float(round(value, places)):.{places}f}"
 
 
-def _names(months):
+def format_months(months):
     return ", ".join(month_name[month] for month in months)
+
+
+def read_release_analysis(generation):
+    """Recompute exact rankings from the generated nominal monthly sales."""
+    sales = {name: {} for name in SERIES}
+    for row in read_csv_rows(generation / "monthly-sales.csv"):
+        period = tuple(map(int, row["reference_month"].split("-")))
+        sales[row["series"]][period] = int(row["receipts_cad_thousands"])
+    return analyze(sales)
 
 
 def render_report_markdown(generation):
     """Render a seven-section, GitHub-readable report using the exact input values."""
-    sales = {name: {} for name in SERIES}
-    for row in _read_rows(generation / "monthly-sales.csv"):
-        period = tuple(map(int, row["reference_month"].split("-")))
-        sales[row["series"]][period] = int(row["receipts_cad_thousands"])
-    results = analyze(sales)
+    results = read_release_analysis(generation)
     provenance = json.loads((generation / "provenance.json").read_text(encoding="utf-8"))
-    annual_budget = int(_read_rows(generation / "annual-budget.csv")[0]["annual_budget_cad"])
+    annual_budget = int(read_csv_rows(generation / "annual-budget.csv")[0]["annual_budget_cad"])
     full, limited = (results[name] for name in SERIES)
 
     monthly_rows, daily_rows = [], []
@@ -86,8 +91,8 @@ def render_report_markdown(generation):
                               (daily_rows, results[name].daily_profile)):
             ranks = profile_extrema(profile)
             low, high = profile[ranks.low[0]].median, profile[ranks.high[0]].median
-            rows.append((LABELS[name], _names(ranks.low), _decimal(low),
-                         _names(ranks.high), _decimal(high), _decimal(high - low)))
+            rows.append((LABELS[name], format_months(ranks.low), _decimal(low),
+                         format_months(ranks.high), _decimal(high), _decimal(high - low)))
 
     raw_high = nominal_sales_leaders(limited)
     monthly_high = profile_extrema(limited.monthly_profile).high
@@ -95,7 +100,7 @@ def render_report_markdown(generation):
     annual_leaders_table = ""
     lead = monthly_index_lead(limited)
     if lead:
-        narrow_lead = f" It led {_names(lead.runners)} by {_decimal(lead.gap, 2)} index points."
+        narrow_lead = f" It led {format_months(lead.runners)} by {_decimal(lead.gap, 2)} index points."
         if len(lead.runners) == 1:
             months = sorted((lead.month, *lead.runners))
             headers = ("Period", *(f"{month_name[month]} index" for month in months))
@@ -105,7 +110,7 @@ def render_report_markdown(generation):
                                                for month in months)))
             annual_leaders_table = (
                 "\n\nLimited-service monthly indices for the two leading months. "
-                "Values are shown to six decimal places.\n\n" + _table(headers, rows)
+                "Values are shown to six decimal places.\n\n" + markdown_table(headers, rows)
             )
     daily_high = profile_extrema(limited.daily_profile).high
     annual_rows = [
@@ -124,11 +129,23 @@ def render_report_markdown(generation):
     full_daily_omit = leave_one_year_out(full.daily_index)
     limited_daily_omit = leave_one_year_out(limited.daily_index)
     sensitivity_rows = [
-        (year, _names(full_monthly_omit[year].low), _names(limited_monthly_omit[year].high),
-         _names(full_daily_omit[year].low), _names(limited_daily_omit[year].low),
-         _names(limited_daily_omit[year].high))
+        (year, format_months(full_monthly_omit[year].low), format_months(limited_monthly_omit[year].high),
+         format_months(full_daily_omit[year].low), format_months(limited_daily_omit[year].low),
+         format_months(limited_daily_omit[year].high))
         for year in YEARS
     ]
+    holdout_rows = []
+    for name in SERIES:
+        metrics = latest_year_share_holdout(results[name])
+        seasonal, equal_month = metrics.seasonal_mae_pp, metrics.equal_month_mae_pp
+        if seasonal < equal_month:
+            lower_error = "Seasonal shares"
+        elif equal_month < seasonal:
+            lower_error = "Equal months"
+        else:
+            lower_error = "Tie"
+        holdout_rows.append((LABELS[name], _decimal(seasonal, 3), _decimal(equal_month, 3), lower_error))
+
     quality = ", ".join(f"{grade}: {count}" for grade, count in sorted(provenance["quality_counts"].items()))
     symbols = provenance["publication_symbol_counts"]
     flags = ("Publication symbols are unknown for this input." if symbols is None else
@@ -146,13 +163,13 @@ Data retrieved {provenance["retrieved_on"]} (UTC).
 
 Use provincial history to pick months to stress-test against your store's sales, purchases and staffing needs. Monthly index 100 represents the average month within that year. Each median uses the same calendar month in four years.
 
-{_table(index_headers, monthly_rows)}
+{markdown_table(index_headers, monthly_rows)}
 
 ## 2. Market context
 
 Annual nominal sales in current Canadian dollars include changes in prices, business mix and sales activity. Comparing each month with its own year makes the analysis less sensitive to differences in yearly totals.
 
-{_table(("Year", "Full-service (CAD billions)", "Limited-service (CAD billions)"), annual_rows)}
+{markdown_table(("Year", "Full-service (CAD billions)", "Limited-service (CAD billions)"), annual_rows)}
 
 [Figure 1: all 48 monthly sales values for each format](chart-data.md#figure-1-nominal-monthly-sales).
 
@@ -162,13 +179,13 @@ Annual nominal sales in current Canadian dollars include changes in prices, busi
 
 The solid and dashed lines show monthly median indices. The bands span the observed minimum and maximum in the four years. The [chart table](chart-data.md#figure-2-monthly-index-medians-and-ranges) lists each month's median and range.
 
-For limited service, the highest median nominal monthly sales occurred in {_names(raw_high)}. The highest monthly median index occurred in {_names(monthly_high)}.{narrow_lead}{annual_leaders_table}
+For limited service, the highest median nominal monthly sales occurred in {format_months(raw_high)}. The highest monthly median index occurred in {format_months(monthly_high)}.{narrow_lead}{annual_leaders_table}
 
 ## 4. Calendar-day sensitivity
 
-The daily index compares a month's sales per calendar day with the same year's sales per calendar day, with 100 marking the yearly average. This reduces the effect of month length. Calendar days include weekends, holidays and closures. Operators can use their own days open for staffing decisions. The highest limited-service median per-day index occurred in {_names(daily_high)}.
+The daily index compares a month's sales per calendar day with the same year's sales per calendar day, with 100 marking the yearly average. This reduces the effect of month length. Calendar days include weekends, holidays and closures. Operators can use their own days open for staffing decisions. The highest limited-service median per-day index occurred in {format_months(daily_high)}.
 
-{_table(index_headers, daily_rows)}
+{markdown_table(index_headers, daily_rows)}
 
 [Figure 3: the monthly and per-calendar-day index comparisons](chart-data.md#figure-3-monthly-and-per-calendar-day-median-indices).
 
@@ -176,7 +193,7 @@ The daily index compares a month's sales per calendar day with the same year's s
 
 With a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} full-service baseline month, multiply the baseline by the month's unrounded index divided by 100. The observed-index scenarios apply the historical minimum and maximum in the same way.
 
-{_table(("Month", "Median index (rounded)", "Median case (CAD)", "Observed-index cases (CAD)"), stress_rows)}
+{markdown_table(("Month", "Median index (rounded)", "Median case (CAD)", "Observed-index cases (CAD)"), stress_rows)}
 
 For a fixed annual amount, divide each monthly median by the sum of all 12 monthly medians and multiply by the annual amount. The [annual budget CSV](annual-budget.csv) allocates CAD ${annual_budget:,} for each format. It distributes leftover dollars by largest remainder and resolves tied remainders in calendar order.
 
@@ -198,8 +215,16 @@ The full-service January 2022 monthly index was {_decimal(full.monthly_index[202
 
 The table recalculates the indices' monthly medians with one year omitted. It retains ties.
 
-{_table(("Year omitted", "Full-service monthly low", "Limited-service monthly high",
+{markdown_table(("Year omitted", "Full-service monthly low", "Limited-service monthly high",
          "Full-service daily low", "Limited-service daily low", "Limited-service daily high"), sensitivity_rows)}
+
+### Exploratory check on {YEARS[-1]}
+
+The seasonal allocation uses the median monthly indices from {YEARS[0]} through {YEARS[-2]}, normalized to sum to 100%. The equal-month allocation assigns one twelfth to each month. We used {YEARS[-1]} provincial monthly sales divided by that year's total as the observed shares. The table averages the 12 absolute differences from those shares in percentage points.
+
+{markdown_table(("Format", "Seasonal share error (pp)", "Equal-month share error (pp)", "Lower error"), holdout_rows)}
+
+This comparison uses a single held-out year for each format. It evaluates how to split an annual total. Store-level forecasting needs separate validation.
 
 {OBSERVED_RANGE_CAVEAT} The calculation uses the complete sales history for each study year. Prices, regional demand, business mix, opening days and revisions can make a store's sales differ from the provincial benchmark. Use local records and costs when setting an operating budget.
 

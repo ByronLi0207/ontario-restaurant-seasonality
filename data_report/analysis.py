@@ -1,10 +1,10 @@
 """Descriptive seasonality for two Ontario restaurant sales series."""
 
 from calendar import isleap, monthrange
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from statistics import median
+from statistics import mean, median
 from typing import Union
 
 
@@ -44,6 +44,14 @@ class MonthExtrema:
     high: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class ShareHoldout:
+    """Mean absolute monthly share errors, in percentage points."""
+
+    seasonal_mae_pp: Fraction
+    equal_month_mae_pp: Fraction
+
+
 def month_extrema(values: Mapping[int, Union[Fraction, float]]) -> MonthExtrema:
     low = min(values.values())
     high = max(values.values())
@@ -54,14 +62,36 @@ def month_extrema(values: Mapping[int, Union[Fraction, float]]) -> MonthExtrema:
     )
 
 
+def _month_medians(
+    index: Mapping[tuple[int, int], Fraction], years: Sequence[int]
+) -> dict[int, Fraction]:
+    return {month: median(index[year, month] for year in years) for month in MONTHS}
+
+
 def leave_one_year_out(index: Mapping[tuple[int, int], Fraction]) -> dict[int, MonthExtrema]:
     """Recompute median month ranks with each of the four study years omitted."""
     rankings = {}
     for omitted in YEARS:
         kept = [year for year in YEARS if year != omitted]
-        medians = {month: median(index[year, month] for year in kept) for month in MONTHS}
-        rankings[omitted] = month_extrema(medians)
+        rankings[omitted] = month_extrema(_month_medians(index, kept))
     return rankings
+
+
+def latest_year_share_holdout(result: SeriesAnalysis) -> ShareHoldout:
+    """Score preceding years' median monthly shares against the last study year."""
+    medians = _month_medians(result.monthly_index, YEARS[:-1])
+    median_total = sum(medians.values())
+    held_out = YEARS[-1]
+    observed = {
+        month: Fraction(result.sales[held_out, month], result.annual_totals[held_out])
+        for month in MONTHS
+    }
+    equal_share = Fraction(1, len(MONTHS))
+    return ShareHoldout(
+        seasonal_mae_pp=100 * mean(abs(medians[month] / median_total - share)
+                                   for month, share in observed.items()),
+        equal_month_mae_pp=100 * mean(abs(equal_share - share) for share in observed.values()),
+    )
 
 
 def _calendar_profile(index: Mapping[tuple[int, int], Fraction]) -> dict[int, MonthSummary]:

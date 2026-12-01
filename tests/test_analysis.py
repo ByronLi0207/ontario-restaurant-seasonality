@@ -4,7 +4,7 @@ from statistics import mean
 
 import pytest
 
-from data_report.analysis import analyze, leave_one_year_out, month_extrema
+from data_report.analysis import analyze, latest_year_share_holdout, leave_one_year_out, month_extrema
 
 
 YEARS = (2022, 2023, 2024, 2025)
@@ -117,6 +117,34 @@ def test_omitting_a_year_can_reverse_the_median_rank(sales):
     for year in (2024, 2025):
         assert checks[year].low == (8,)
         assert checks[year].high == (7,)
+
+
+def test_share_holdout_fits_only_years_before_the_test_year(sales):
+    full = sales["full_service"]
+    for year, january in zip(YEARS, (10_000, 13_000, 15_000, 12_000)):
+        full[year, 1] = january
+        full[year, 2] = 20_000 - january
+
+    metrics = latest_year_share_holdout(analyze(sales)["full_service"])
+
+    assert metrics.seasonal_mae_pp == Fraction(5, 36)
+    assert metrics.equal_month_mae_pp == Fraction(5, 18)
+
+
+def test_share_holdout_normalizes_years_and_median_weights(sales):
+    full = sales["full_service"]
+    for peak_month, year in enumerate(YEARS[:-1], start=1):
+        for month in (1, 2, 3):
+            full[year, month] = 12_000 if month == peak_month else 9_000
+        for month in range(1, 13):
+            full[year, month] *= peak_month
+
+    metrics = latest_year_share_holdout(analyze(sales)["full_service"])
+
+    # On a common sales scale, the first three medians are 9,000.
+    # The other nine are 10,000, so the weights use a denominator of 117,000.
+    assert metrics.seasonal_mae_pp == Fraction(25, 78)
+    assert metrics.equal_month_mae_pp == 0
 
 
 @pytest.mark.parametrize("invalid_value", [True, 0, -3, "10000", 10000.0, None])
