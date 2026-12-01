@@ -2,17 +2,20 @@
 
 import argparse
 from collections import Counter
+import csv
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 import logging
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import unicodedata
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 import zlib
 
-from PIL import Image
+from PIL import Image, ImageChops
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
@@ -54,6 +57,10 @@ COUNT_LABELS = (
 )
 MAX_ZIP_BYTES = 32_000_000
 MAX_ZIP_MEMBERS = 64
+OCR_LANGUAGES = ("eng", "chi_sim", "chi_tra", "jpn", "kor")
+MIN_OCR_CONFIDENCE = 60
+MIN_LABEL_OCR_CONFIDENCE = 85
+MAX_OCR_PIXELS = 12_000_000
 
 
 def findings(text):
@@ -135,6 +142,81 @@ def public_text(filename, data, *, allow_archive=True):
     return data.decode("utf-8-sig")
 
 
+def raster_images(filename, data):
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".png":
+        with Image.open(BytesIO(data)) as image:
+            yield filename, image
+    elif suffix == ".pdf":
+        reader = PdfReader(BytesIO(data))
+        for page_number, page in enumerate(reader.pages, start=1):
+            for image_number, asset in enumerate(page.images, start=1):
+                if asset.image is None:
+                    raise ValueError("Embedded PDF image could not be decoded")
+                yield f"{filename}, page {page_number}, image {image_number}", asset.image
+
+
+def raster_payload(image):
+    """Normalize image encodings and put transparent text on a white canvas."""
+    if image.width * image.height > MAX_OCR_PIXELS:
+        raise ValueError("Raster dimensions exceed the OCR scan limit")
+    foreground = image.convert("RGBA")
+    background = Image.new("RGB", image.size, "white")
+    background.paste(foreground, mask=foreground.getchannel("A"))
+    payload = BytesIO()
+    background.save(payload, format="PNG")
+    return payload.getvalue()
+
+
+def ocr_available():
+    result = subprocess.run(
+        ["tesseract", "--list-langs"], capture_output=True, check=True, text=True, timeout=10,
+    )
+    return set(OCR_LANGUAGES).issubset(result.stdout.splitlines())
+
+
+def tesseract_words(payload, min_confidence=MIN_OCR_CONFIDENCE):
+    result = subprocess.run(
+        ["tesseract", "stdin", "stdout", "-l", "+".join(OCR_LANGUAGES),
+         "--psm", "3", "--dpi", "200", "tsv"],
+        input=payload, capture_output=True, check=True, timeout=30,
+        env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+    )
+    rows = csv.DictReader(StringIO(result.stdout.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE)
+    return [row["text"] for row in rows if float(row["conf"]) >= min_confidence]
+
+
+def neutral_text_payload(payload):
+    """Reduce colored plot marks while retaining dark, nearly neutral labels."""
+    with Image.open(BytesIO(payload)) as original:
+        image = original.convert("RGB")
+    red, green, blue = image.split()
+    brightest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    darkest = ImageChops.darker(ImageChops.darker(red, green), blue)
+    neutral = ImageChops.subtract(brightest, darkest).point(lambda value: 255 if value <= 35 else 0)
+    dark = brightest.point(lambda value: 255 if value <= 155 else 0)
+    labels = Image.new("L", image.size, "white")
+    labels.paste(image.convert("L"), mask=ImageChops.multiply(neutral, dark))
+    result = BytesIO()
+    labels.save(result, format="PNG")
+    return result.getvalue()
+
+
+def ocr_text(payload):
+    plain = tesseract_words(payload)
+    # The filtered view can lose strokes, so accept only its clearer reads.
+    labels = tesseract_words(neutral_text_payload(payload), MIN_LABEL_OCR_CONFIDENCE)
+    cjk_words = [word for word in labels if CJK.search(word)]
+    if not cjk_words:
+        # A colored label can still carry a multi-letter span. Isolated
+        # strokes in the original can be legend marks or plotted lines.
+        cjk_words = [
+            word for word in plain
+            if sum(unicodedata.category(character) == "Lo" for character in CJK.findall(word)) >= 2
+        ]
+    return " ".join([CJK.sub("", word) for word in plain] + cjk_words)
+
+
 def working_files(extras):
     files = {}
     for entry in git_records("ls-files", "-z", "--cached", "--others", "--exclude-standard"):
@@ -173,6 +255,8 @@ class PublicScan:
         self.files = set()
         self.git_blobs = set()
         self.errors = 0
+        self.rasters = set()
+        self.raster_counts = Counter()
 
     def report(self, origin, name, counts):
         self.counts.update(counts)
@@ -185,17 +269,35 @@ class PublicScan:
         safe_name = "[redacted filename]" if any(findings(name).values()) else repr(name)
         print(f"{origin} {safe_name}: could not scan this file safely")
 
-    def visit(self, origin, name, data):
+    def visit_rasters(self, name, data):
+        try:
+            for location, image in raster_images(name, data):
+                payload = raster_payload(image)
+                digest = sha256(payload).digest()
+                if digest in self.rasters:
+                    continue
+                counts = findings(ocr_text(payload))
+                self.rasters.add(digest)
+                self.raster_counts.update(counts)
+                self.report("raster OCR", location, counts)
+        except (OSError, ValueError, PyPdfError, TypeError, KeyError, AttributeError,
+                Image.DecompressionBombError, subprocess.SubprocessError):
+            self.report_error("raster OCR", name)
+
+    def visit(self, origin, name, data, *, ocr=False):
         key = (name, sha256(data).digest())
         if key in self.files:
             return
         self.files.add(key)
         try:
             contents = public_text(name, data)
-        except (OSError, ValueError, PyPdfError, TypeError, KeyError, AttributeError):
+        except (OSError, ValueError, PyPdfError, TypeError, KeyError, AttributeError,
+                Image.DecompressionBombError):
             self.report_error(origin, name)
             return
         self.report(origin, name, findings(f"{name}\n{contents}"))
+        if ocr:
+            self.visit_rasters(name, data)
 
     def visit_blob(self, origin, name, mode, object_id):
         if (name, object_id) in self.git_blobs:
@@ -210,8 +312,17 @@ class PublicScan:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="*", type=Path, help="also scan these files or directories")
+    parser.add_argument("--ocr", action="store_true", help="also scan working-tree and extra raster images with Tesseract")
     args = parser.parse_args()
     logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)
+    if args.ocr:
+        try:
+            available = ocr_available()
+        except (OSError, subprocess.SubprocessError):
+            available = False
+        if not available:
+            print(f"Raster OCR requires Tesseract with: {', '.join(OCR_LANGUAGES)}.", file=sys.stderr)
+            return 1
 
     scan = PublicScan()
     try:
@@ -219,7 +330,7 @@ def main():
             if path.is_symlink() or not path.is_file():
                 scan.report_error("working file", name)
                 continue
-            scan.visit("working file", name, path.read_bytes())
+            scan.visit("working file", name, path.read_bytes(), ocr=args.ocr)
 
         for entry in git_records("ls-files", "--stage", "-z"):
             info, filename = entry.split(b"\t", 1)
@@ -238,6 +349,8 @@ def main():
         print("Public text scan could not read a required Git or file record.", file=sys.stderr)
         return 1
 
+    if args.ocr:
+        print(f"Raster OCR: {len(scan.rasters)} unique current images, {describe(scan.raster_counts)}")
     print(f"Public text scan: {len(scan.files)} file versions, {len(commits)} commits, "
           f"{describe(scan.counts)}, {scan.errors} unreadable files")
     return int(any(scan.counts.values()) or bool(scan.errors))

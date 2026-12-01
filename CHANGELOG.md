@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Compared the 2024 and 2025 retrospective seasonal allocations with prior-year,
+  calendar-day, and equal-month shares from the same data vintage.
+- Suppressed the worksheet's annual days-open total for invalid day inputs.
+  Added a workbook preview and verified saved allocation calculations against
+  the staged benchmarks.
+- Staged report examples as complete generations and kept the prior generation
+  available if a write fails.
+- Generated the README preview description and February budget example from
+  exact data, and explained how to open the full PDF's companion files.
+- Added an OCR check for visible CJK text in current previews and PDF figures.
+
 - Flagged invalid pasted sales, annual budgets, and restaurant formats in the
   worksheet. Hid calculations that depend on invalid inputs and tested the
   workbook in LibreOffice Calc.

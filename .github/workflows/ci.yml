@@ -44,11 +44,13 @@ jobs:
           enable-cache: false
       - name: Install locked dependencies
         run: uv sync --locked
-      - name: Install the spreadsheet calculation engine
+      - name: Install spreadsheet and visual text checks
         if: runner.os == 'Linux' && matrix.python-version == '3.12'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends libreoffice-calc
+          sudo apt-get install -qy --no-install-recommends libreoffice-calc tesseract-ocr \
+            tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr-chi-tra tesseract-ocr-jpn \
+            tesseract-ocr-kor fonts-noto-cjk
       - name: Run tests
         run: uv run --locked pytest -q
       - name: Build reports from the release snapshot
@@ -67,11 +69,19 @@ jobs:
           print("Verified complete output generation.")
           PY
       - name: Stage public examples from the generated report
-        run: uv run --locked python scripts/package_report.py output/ci --examples-dir output/staged
+        run: uv run --locked python scripts/package_report.py output/ci --staging-root output/staged
       - name: Compare staged content with the release
         run: uv run --locked python scripts/check_release.py output/staged
       - name: Check public text
         run: uv run --locked python scripts/check_public_text.py output/ci output/staged
+      - name: Rebuild and verify the staged workbook
+        if: runner.os == 'Linux' && matrix.python-version == '3.12'
+        run: |
+          uv run --locked python scripts/build_budget_workbook.py --rebuild --source-dir output/staged --workbook output/staged-workbook.xlsx
+          uv run --locked python scripts/build_budget_workbook.py --verify-calculations --source-dir output/staged --workbook output/staged-workbook.xlsx
+      - name: Check visible chart text
+        if: runner.os == 'Linux' && matrix.python-version == '3.12'
+        run: uv run --locked python scripts/check_public_text.py --ocr output/ci output/staged output/staged-workbook.xlsx
       - name: Check live download on manual runs
         if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux' && matrix.python-version == '3.12'
         run: |

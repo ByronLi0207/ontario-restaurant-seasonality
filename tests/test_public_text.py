@@ -4,9 +4,11 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from PIL import Image, PngImagePlugin
+from PIL import Image, ImageDraw, ImageFont, PngImagePlugin
 from pypdf import PdfReader, PdfWriter
 import pytest
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen.canvas import Canvas
 
 from scripts import check_public_text
 
@@ -139,6 +141,67 @@ def test_pdf_and_png_metadata_are_scanned(repository):
     assert "1 credential matches" in result.stdout
     assert "1 unexpected email matches" in result.stdout
     assert str(outputs) not in result.stdout + result.stderr
+
+
+def test_raster_ocr_filters_low_confidence_tokens(monkeypatch):
+    cjk = chr(0x4E2D)
+    result = f"conf\ttext\n-1\t\n91.2\tSales\n14.1\t{cjk}\n".encode("utf-8")
+
+    def recognize(*_args, **_kwargs):
+        return subprocess.CompletedProcess([], 0, stdout=result)
+
+    monkeypatch.setattr(check_public_text.subprocess, "run", recognize)
+    assert check_public_text.tesseract_words(b"png") == ["Sales"]
+
+
+@pytest.fixture
+def cjk_raster(ink):
+    try:
+        available = check_public_text.ocr_available()
+    except (OSError, subprocess.SubprocessError):
+        available = False
+    if not available:
+        pytest.skip("Tesseract and its CJK language models are required")
+    font_path = Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+    if not font_path.is_file():
+        pytest.skip("The Noto Sans CJK fonts are required")
+
+    # Form the non-English glyphs at runtime so the checkout stays English.
+    pairs = ((0x4E2D, 0x6587), (0x6D4B, 0x8BD5), (0x56FE, 0x8868))
+    words = ["".join(chr(point) for point in pair) for pair in pairs]
+    phrase = ("" if ink == "black" else " ").join(words)
+    image = Image.new("RGB", (1100, 270), "white")
+    font = ImageFont.truetype(str(font_path), 78, index=2)
+    draw = ImageDraw.Draw(image)
+    draw.text((40, 22), phrase, font=font, fill=ink)
+    draw.text((40, 140), phrase, font=font, fill=ink)
+    return image, phrase
+
+
+@pytest.mark.parametrize(("filename", "ink"), [
+    ("preview.png", "black"),
+    ("report.pdf", "black"),
+    ("colored.png", "#9c2632"),
+])
+def test_ocr_detects_cjk_in_pixels_without_echoing_text(repository, cjk_raster, filename):
+    image, phrase = cjk_raster
+    destination = repository / filename
+    if destination.suffix == ".png":
+        image.save(destination)
+    else:
+        document = Canvas(str(destination))
+        document.drawString(72, 680, "A public chart with vector body text.")
+        document.drawImage(ImageReader(image), 72, 492, width=440, height=108)
+        document.save()
+
+    ordinary = scan(repository)
+    assert ordinary.returncode == 0, ordinary.stdout + ordinary.stderr
+    result = scan(repository, "--ocr")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Raster OCR: 1 unique current images" in result.stdout
+    assert "0 unreadable files" in result.stdout
+    assert f"raster OCR '{filename}" in result.stdout
+    assert phrase not in result.stdout + result.stderr
 
 
 def test_clean_zip_is_scanned_as_text(repository):
