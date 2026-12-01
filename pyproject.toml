@@ -1,0 +1,21 @@
+[project]
+name = "ontario-restaurant-seasonality"
+version = "0.1.0"
+description = "A reproducible seasonal sales benchmark for Ontario restaurants"
+readme = "README.md"
+requires-python = ">=3.9,<3.14"
+license = "MIT"
+dependencies = [
+    "matplotlib==3.9.4",
+    "reportlab==4.4.7",
+]
+
+[dependency-groups]
+dev = [
+    "pypdf==6.10.2",
+    "pytest==8.4.2",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
