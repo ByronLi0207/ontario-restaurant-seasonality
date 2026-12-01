@@ -32,7 +32,7 @@ def git(repo, *args):
 
 def commit(repo, message, email=APPROVED_EMAIL):
     git(repo, "-c", "user.name={{AUTHOR}}", "-c", f"user.email={email}",
-        "commit", "-qm", message)
+        "commit", "--no-gpg-sign", "-qm", message)
 
 
 def scan(repo, *args):
@@ -50,6 +50,20 @@ def test_public_placeholders_and_approved_identity_pass(repository):
     assert result.returncode == 0, result.stderr
     assert "0 credential matches" in result.stdout
     assert "0 unexpected email matches" in result.stdout
+
+
+def test_fixture_commit_works_when_process_config_enables_signing(repository, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "2")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "commit.gpgsign")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
+    monkeypatch.setenv("GIT_CONFIG_KEY_1", "gpg.program")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_1", str(repository / "missing-signer"))
+    (repository / "README.md").write_text("Public text.\n", encoding="utf-8")
+    git(repository, "add", "README.md")
+
+    commit(repository, "Add fixture note")
+
+    assert git(repository, "log", "-1", "--format=%G?").stdout.strip() == "N"
 
 
 def test_working_filename_and_credential_are_flagged_without_echoing_them(repository):
