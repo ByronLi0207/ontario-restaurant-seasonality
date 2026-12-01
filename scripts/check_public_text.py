@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
+import zlib
 
 from PIL import Image
 from pypdf import PdfReader
@@ -50,6 +52,8 @@ COUNT_LABELS = (
     "CJK characters", "private path matches", "credential matches",
     "unexpected email matches", "contact phone matches",
 )
+MAX_ZIP_BYTES = 32_000_000
+MAX_ZIP_MEMBERS = 64
 
 
 def findings(text):
@@ -92,6 +96,30 @@ def pdf_text(data):
     return "\n".join(pages + metadata + annotations)
 
 
+def zip_text(data):
+    """Read bounded UTF-8 member text, names, and comments without extraction."""
+    if len(data) > MAX_ZIP_BYTES:
+        raise ValueError("ZIP archive exceeds the scan limit")
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            members = archive.infolist()
+            if (len(members) > MAX_ZIP_MEMBERS
+                    or sum(member.file_size for member in members) > MAX_ZIP_BYTES):
+                raise ValueError("ZIP members exceed the scan limit")
+            chunks = [archive.comment.decode("utf-8-sig")]
+            for member in members:
+                if member.compress_type not in {ZIP_DEFLATED, ZIP_STORED}:
+                    raise ValueError("ZIP member uses unsupported compression")
+                chunks.extend((
+                    member.orig_filename,
+                    member.comment.decode("utf-8-sig"),
+                    archive.read(member).decode("utf-8-sig"),
+                ))
+    except (BadZipFile, EOFError, RuntimeError, zlib.error) as error:
+        raise ValueError("Could not scan ZIP contents") from error
+    return "\n".join(chunks)
+
+
 def public_text(filename, data):
     suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
@@ -100,6 +128,8 @@ def public_text(filename, data):
         with Image.open(BytesIO(data)) as image:
             image.verify()
             return "\n".join(value for value in image.info.values() if isinstance(value, str))
+    if suffix == ".zip":
+        return zip_text(data)
     return data.decode("utf-8-sig")
 
 

@@ -1,10 +1,14 @@
 import subprocess
 import sys
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from PIL import Image, PngImagePlugin
 from pypdf import PdfReader, PdfWriter
 import pytest
+
+from scripts import check_public_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,3 +125,65 @@ def test_pdf_and_png_metadata_are_scanned(repository):
     assert "1 credential matches" in result.stdout
     assert "1 unexpected email matches" in result.stdout
     assert str(outputs) not in result.stdout + result.stderr
+
+
+def test_clean_zip_is_scanned_as_text(repository):
+    with ZipFile(repository / "public.zip", "w", ZIP_DEFLATED) as archive:
+        archive.writestr("table.csv", "month,sales\nJanuary,123\n")
+
+    result = scan(repository)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "0 unreadable files" in result.stdout
+
+
+def test_historical_zip_members_and_comments_are_checked_without_echo(repository):
+    archive_path = repository / "table.zip"
+    member = ZipInfo(f"{OTHER_EMAIL}.csv")
+    member.comment = chr(0x4E2D).encode("utf-8")
+    with ZipFile(archive_path, "w") as archive:
+        archive.writestr(member, FAKE_TOKEN)
+        archive.comment = OTHER_EMAIL.encode("utf-8")
+    git(repository, "add", archive_path.name)
+    commit(repository, "Add old table")
+    git(repository, "rm", archive_path.name)
+    commit(repository, "Remove old table")
+
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "history" in result.stdout
+    assert "1 CJK characters" in result.stdout
+    assert "1 credential matches" in result.stdout
+    assert "2 unexpected email matches" in result.stdout
+    assert "0 unreadable files" in result.stdout
+    assert OTHER_EMAIL not in result.stdout + result.stderr
+    assert FAKE_TOKEN not in result.stdout + result.stderr
+
+
+def test_invalid_zip_fails_closed(repository):
+    (repository / "table.zip").write_bytes(b"Invalid archive.")
+
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "1 unreadable files" in result.stdout
+
+
+def test_zip_member_count_is_bounded(repository):
+    with ZipFile(repository / "table.zip", "w", ZIP_DEFLATED) as archive:
+        for number in range(65):
+            archive.writestr(f"table-{number}.csv", "month,sales\nJanuary,123\n")
+
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "1 unreadable files" in result.stdout
+
+
+def test_zip_expanded_size_is_bounded(monkeypatch):
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("table.txt", "s" * 2048)
+    payload = buffer.getvalue()
+    assert len(payload) < 512
+    monkeypatch.setattr(check_public_text, "MAX_ZIP_BYTES", 512)
+
+    with pytest.raises(ValueError, match="ZIP members exceed"):
+        check_public_text.zip_text(payload)
