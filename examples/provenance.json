@@ -1,0 +1,12 @@
+{
+  "download_url": "https://www150.statcan.gc.ca/n1/tbl/csv/21100019-eng.zip",
+  "observations": 96,
+  "quality_counts": {
+    "A": 96
+  },
+  "retrieved_on": "2026-12-01",
+  "snapshot_sha256": "8147642988a93386b68bfc6bb9691a4d3a9fdb39f520b0b2d24d1027eebaa045",
+  "source": "release snapshot",
+  "source_zip_sha256": "611b57baa343201a0a71e09b6149e98d83b792d5b38c5c4a7e76b39680ba2bed",
+  "table": "21-10-0019-01"
+}

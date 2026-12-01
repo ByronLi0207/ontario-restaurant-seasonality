@@ -34,6 +34,34 @@ class SeriesAnalysis:
     daily_profile: dict[int, MonthSummary]
 
 
+@dataclass(frozen=True)
+class MonthExtrema:
+    """Calendar months attaining the minimum and maximum, including ties."""
+
+    low: tuple[int, ...]
+    high: tuple[int, ...]
+
+
+def month_extrema(values: Mapping[int, float]) -> MonthExtrema:
+    low = min(values.values())
+    high = max(values.values())
+    months = sorted(values)
+    return MonthExtrema(
+        low=tuple(month for month in months if values[month] == low),
+        high=tuple(month for month in months if values[month] == high),
+    )
+
+
+def leave_one_year_out(index: Mapping[tuple[int, int], float]) -> dict[int, MonthExtrema]:
+    """Recompute median month ranks with each of the four study years omitted."""
+    rankings = {}
+    for omitted in YEARS:
+        kept = [year for year in YEARS if year != omitted]
+        medians = {month: median(index[year, month] for year in kept) for month in MONTHS}
+        rankings[omitted] = month_extrema(medians)
+    return rankings
+
+
 def _calendar_profile(index: Mapping[tuple[int, int], float]) -> dict[int, MonthSummary]:
     profile = {}
     for month in MONTHS:

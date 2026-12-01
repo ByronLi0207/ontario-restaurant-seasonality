@@ -1,8 +1,11 @@
 import csv
 import io
 import json
+import subprocess
+import sys
 from datetime import date
 from hashlib import sha256
+from pathlib import Path
 from urllib.error import HTTPError
 from zipfile import ZipFile
 
@@ -130,3 +133,40 @@ def test_snapshot_verification_and_roundtrip(rows, tmp_path):
     snapshot_path.write_bytes(live.normalized_csv.replace(b"1001", b"1002", 1))
     with pytest.raises(ValueError, match="checksum"):
         data.load_snapshot(tmp_path)
+
+
+def test_default_command_processes_downloaded_zip(rows, tmp_path):
+    archive = make_archive(rows)
+    source = tmp_path / "source.zip"
+    source.write_bytes(archive)
+    output = tmp_path / "report"
+    fixture_command = (
+        "import runpy\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from data_report import data\n"
+        "payload = Path(sys.argv.pop(1)).read_bytes()\n"
+        "data.download_archive = lambda: payload\n"
+        "runpy.run_module('data_report', run_name='__main__')\n"
+    )
+    process = subprocess.run(
+        [sys.executable, "-c", fixture_command, str(source), "--output-dir", str(output)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    assert process.returncode == 0, process.stderr
+    assert "Processed 96 observations (live download)." in process.stdout
+
+    pointer = json.loads((output / "latest.json").read_text(encoding="utf-8"))
+    generation = output / pointer["generation"]
+    provenance = json.loads((generation / "provenance.json").read_text(encoding="utf-8"))
+    assert provenance["source"] == "live download"
+    assert provenance["source_zip_sha256"] == sha256(archive).hexdigest()
+    assert provenance["quality_counts"] == {"B": 96}
+    with (generation / "monthly-sales.csv").open(newline="", encoding="utf-8") as stream:
+        monthly = list(csv.DictReader(stream))
+    assert len(monthly) == 96
+    assert monthly[0]["receipts_cad_thousands"] == "1001"
+    assert (generation / "pdf/ontario-restaurant-seasonality.pdf").stat().st_size > 0

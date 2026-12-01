@@ -3,7 +3,7 @@ from statistics import mean
 
 import pytest
 
-from data_report.analysis import analyze
+from data_report.analysis import analyze, leave_one_year_out, month_extrema
 
 
 YEARS = (2022, 2023, 2024, 2025)
@@ -76,6 +76,31 @@ def test_daily_profile_uses_a_leap_year_specific_denominator(sales):
     assert (february.minimum, february.median, february.maximum) == pytest.approx(
         (105.1724137931, 108.6309523810, 108.6309523810)
     )
+
+
+def test_month_extrema_preserve_tied_months_in_calendar_order():
+    ranking = month_extrema({4: 90.0, 3: 110.0, 2: 90.0, 1: 110.0})
+    assert ranking.low == (2, 4)
+    assert ranking.high == (1, 3)
+
+
+def test_omitting_a_year_can_reverse_the_median_rank(sales):
+    full = sales["full_service"]
+    # Opposite changes in July and August keep the annual denominator fixed.
+    for year, july_index in zip(YEARS, (103, 103, 88, 81)):
+        full[year, 7] = july_index * 100
+        full[year, 8] = (200 - july_index) * 100
+    result = analyze(sales)["full_service"]
+    checks = leave_one_year_out(result.monthly_index)
+
+    assert month_extrema({m: v.median for m, v in result.monthly_profile.items()}).high == (8,)
+    assert tuple(checks) == YEARS
+    for year in (2022, 2023):
+        assert checks[year].low == (7,)
+        assert checks[year].high == (8,)
+    for year in (2024, 2025):
+        assert checks[year].low == (8,)
+        assert checks[year].high == (7,)
 
 
 @pytest.mark.parametrize("invalid_value", [True, 0, -3, "10000", 10000.0, None])
