@@ -1,0 +1,120 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+from shutil import copytree
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import pytest
+from pypdf import PdfWriter
+from pypdf.generic import NameObject, TextStringObject
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+SUMMARY = "summary.pdf"
+BUNDLE = "report-bundle.zip"
+
+
+@pytest.fixture
+def staged(tmp_path):
+    return copytree(EXAMPLES, tmp_path / "staged")
+
+
+def check(staged):
+    return subprocess.run(
+        [sys.executable, "scripts/check_release.py", str(staged)],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+
+
+def rewrite_bundle(path, replacements):
+    with ZipFile(path) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+        for name, contents in reversed(list(members.items())):
+            archive.writestr(name, replacements.get(name, contents))
+
+
+def test_accepts_platform_newlines_and_rendering_metadata(staged):
+    changed = {}
+    for name in ("report.md", "chart-data.html", "seasonal-ranks.csv"):
+        content = (staged / name).read_text(encoding="utf-8").replace("\n", "\r\n")
+        changed[name] = content.encode("utf-8-sig")
+    provenance = json.loads((staged / "provenance.json").read_text(encoding="utf-8"))
+    changed["provenance.json"] = json.dumps(provenance, indent=4, sort_keys=True).encode("utf-8")
+    for name, content in changed.items():
+        (staged / name).write_bytes(content)
+    writer = PdfWriter(clone_from=staged / SUMMARY)
+    writer.add_metadata({"/CreationDate": "D:20000101000000Z"})
+    writer.write(staged / SUMMARY)
+    changed[SUMMARY] = (staged / SUMMARY).read_bytes()
+    rewrite_bundle(staged / BUNDLE, changed)
+
+    result = check(staged)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("name,updated", [
+    ("report.md", b"\nSeasonal summary changed.\n"),
+    ("seasonal-ranks.csv", b"full_service,1,1,1,1\n"),
+])
+def test_detects_report_and_rank_drift(staged, name, updated):
+    with (staged / name).open("ab") as stream:
+        stream.write(updated)
+
+    result = check(staged)
+
+    assert result.returncode == 1
+    assert name in result.stderr
+
+
+def test_detects_pdf_link_drift(staged):
+    writer = PdfWriter(clone_from=staged / SUMMARY)
+    annotation = writer.pages[0]["/Annots"][0].get_object()
+    annotation["/A"][NameObject("/URI")] = TextStringObject("https://example.com/updated-source")
+    writer.write(staged / SUMMARY)
+
+    result = check(staged)
+
+    assert result.returncode == 1
+    assert SUMMARY in result.stderr
+
+
+@pytest.mark.parametrize("change", ["text", "page count"])
+def test_detects_pdf_page_drift(staged, change):
+    writer = PdfWriter(clone_from=staged / SUMMARY)
+    if change == "text":
+        contents = writer.pages[0].get_contents()
+        original = contents.get_data()
+        updated = original.replace(b"Plan for the sales calendar", b"Plan for last year's sales")
+        assert updated != original
+        contents.set_data(updated)
+        writer.pages[0].replace_contents(contents)
+    else:
+        writer.add_blank_page()
+    writer.write(staged / SUMMARY)
+
+    result = check(staged)
+
+    assert result.returncode == 1
+    assert SUMMARY in result.stderr
+
+
+def test_detects_bundle_member_drift(staged):
+    rewrite_bundle(staged / BUNDLE, {"normalized-sales.csv": b"changed\n"})
+
+    result = check(staged)
+
+    assert result.returncode == 1
+    assert f"{BUNDLE}/normalized-sales.csv" in result.stderr
+
+
+def test_reports_missing_artifact(staged):
+    (staged / SUMMARY).unlink()
+
+    result = check(staged)
+
+    assert result.returncode == 1
+    assert f"{SUMMARY} could not be read" in result.stderr
