@@ -335,8 +335,8 @@
    <style:text-properties style:use-window-font-color="true" style:text-outline="false" style:text-line-through-style="none" style:text-line-through-type="none" style:font-name="Carlito" fo:font-family="Carlito" fo:font-size="11pt" fo:font-style="normal" fo:text-shadow="none" style:text-underline-style="none" fo:font-weight="normal" style:font-size-asian="11pt" style:font-style-asian="normal" style:font-weight-asian="normal" style:font-size-complex="11pt" style:font-style-complex="normal" style:font-weight-complex="normal"/>
   </style:style>
   <draw:marker draw:name="Arrowheads_20_1" draw:display-name="Arrowheads 1" svg:viewBox="0 0 20 30" svg:d="M10 0l-10 30h20z"/>
-  <loext:theme loext:name="ChatGPT">
-   <loext:theme-colors loext:name="ChatGPT">
+  <loext:theme loext:name="Default">
+   <loext:theme-colors loext:name="Default">
     <loext:color loext:name="dark1" loext:color="#000000"/>
     <loext:color loext:name="light1" loext:color="#ffffff"/>
     <loext:color loext:name="dark2" loext:color="#0e2841"/>
