@@ -1,0 +1,569 @@
+"""Render the report, plain-language brief and seasonal profile preview."""
+
+from datetime import date
+from io import BytesIO
+from pathlib import Path
+from typing import Mapping
+from xml.sax.saxutils import escape
+
+from matplotlib import dates as mdates
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
+from reportlab.platypus import Paragraph
+
+from .analysis import SERIES, YEARS, SeriesAnalysis
+
+TITLE = "Ontario Restaurant Sales Seasonality"
+TABLE_URL = "https://doi.org/10.25318/2110001901-eng"
+METHOD_URL = "https://www23.statcan.gc.ca/imdb/p2SV.pl?Function=getSurvey&Id=1533050"
+LICENCE_URL = "https://www.statcan.gc.ca/en/terms-conditions/open-licence"
+ATTRIBUTION = (
+    "Adapted from Statistics Canada, Monthly survey of food services and drinking places "
+    "(Table 21-10-0019-01), January 2022 to December 2025. "
+    "This does not constitute an endorsement by Statistics Canada of this product."
+)
+
+INK = "#172C3C"
+MUTED = "#465C6D"
+RULE = "#D4DFE7"
+PANEL = "#EFF4F8"
+BLUE = "#155F92"
+ORANGE = "#A43F1D"
+WHITE = "#FFFFFF"
+WIDTH, HEIGHT = letter
+MARGIN = 54
+CONTENT = WIDTH - 2 * MARGIN
+MONTHS = range(1, 13)
+MONTH_NAMES = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+MONTH_ABBR = tuple(name[:3] for name in MONTH_NAMES)
+LABELS = {"full_service": "Full-service", "limited_service": "Limited-service"}
+SERIES_COLOURS = {"full_service": BLUE, "limited_service": ORANGE}
+LINE_STYLES = {"full_service": "-", "limited_service": "--"}
+Results = Mapping[str, SeriesAnalysis]
+
+
+class Page:
+    """Small set of drawing primitives shared by the report and brief."""
+
+    def __init__(self, path: Path, title: str):
+        self.pdf = canvas.Canvas(str(path), pagesize=letter, invariant=1, pageCompression=1)
+        self.pdf.setTitle(title)
+        self.pdf.setAuthor("")
+        self.pdf.setSubject("Ontario food service sales, 2022-2025")
+
+    def text(self, text, top, *, x=MARGIN, width=CONTENT, size=12, leading=None,
+             bold=False, colour=INK):
+        style = ParagraphStyle(
+            "report",
+            fontName="Helvetica-Bold" if bold else "Helvetica",
+            fontSize=size,
+            leading=leading or size * 1.35,
+            textColor=colors.HexColor(colour),
+            alignment=TA_LEFT,
+        )
+        paragraph = Paragraph(text, style)
+        _, height = paragraph.wrap(width, HEIGHT)
+        paragraph.drawOn(self.pdf, x, HEIGHT - top - height)
+        return top + height
+
+    def bar(self, top, *, x=MARGIN, width=CONTENT, colour=RULE, thickness=0.7):
+        self.pdf.setStrokeColor(colors.HexColor(colour))
+        self.pdf.setLineWidth(thickness)
+        self.pdf.line(x, HEIGHT - top, x + width, HEIGHT - top)
+
+    def box(self, x, top, width, height, *, colour=PANEL):
+        self.pdf.setFillColor(colors.HexColor(colour))
+        self.pdf.rect(x, HEIGHT - top - height, width, height, stroke=0, fill=1)
+
+    def header(self, section, title, deck):
+        self.text(section.upper(), 43, size=9, bold=True, colour=BLUE)
+        self.bar(63)
+        bottom = self.text(title, 79, size=29, leading=32, bold=True)
+        return self.text(deck, bottom + 9, size=11.5, colour=MUTED) + 20
+
+    def footer(self, number, total):
+        self.bar(739)
+        self.text(TITLE.upper(), 749, size=8, bold=True, colour=MUTED)
+        self.text(f"{number} / {total}", 749, x=WIDTH - MARGIN - 24, width=28,
+                  size=8, colour=MUTED)
+        self.pdf.showPage()
+
+    def note(self, title, body, top, *, width=CONTENT, x=MARGIN):
+        top = self.text(title, top, x=x, width=width, size=13.5, bold=True)
+        return self.text(body, top + 4, x=x, width=width, size=11.5)
+
+    def plot(self, image, top, *, height):
+        self.pdf.drawImage(ImageReader(image), MARGIN, HEIGHT - top - height,
+                           width=CONTENT, height=height)
+
+    def table(self, headers, rows, widths, top):
+        row_height = 24
+        for index, row in enumerate((headers, *rows)):
+            if index == 0:
+                self.box(MARGIN, top, sum(widths), row_height, colour=INK)
+            elif index % 2:
+                self.box(MARGIN, top, sum(widths), row_height)
+            x = MARGIN
+            for value, width in zip(row, widths):
+                self.text(str(value), top + 6, x=x + 10, width=width - 16, size=9.5,
+                          leading=12, bold=index == 0, colour=WHITE if index == 0 else INK)
+                x += width
+            top += row_height
+        self.bar(top)
+        return top
+
+    def save(self):
+        self.pdf.save()
+
+
+def _profile_points(profile, field):
+    return [getattr(profile[month], field) for month in MONTHS]
+
+
+def _plot_frame(axis):
+    axis.set_axisbelow(True)
+    axis.grid(axis="y", color=RULE, linewidth=0.7)
+    for edge in ("top", "right", "left"):
+        axis.spines[edge].set_visible(False)
+    axis.spines["bottom"].set_color(RULE)
+    axis.tick_params(axis="both", labelcolor=MUTED, length=0, pad=6, labelsize=9)
+    axis.yaxis.label.set_color(MUTED)
+
+
+def _save_image(fig, destination):
+    FigureCanvasAgg(fig)
+    fig.savefig(destination, format="png", dpi=170, facecolor=WHITE,
+                metadata={"Software": "Ontario Restaurant Sales Seasonality"})
+
+
+def _profile_image(results, dest):
+    fig = Figure(figsize=(8.4, 4.35), facecolor=WHITE)
+    ax = fig.add_axes((0.082, 0.277, 0.886, 0.504))
+    for series in SERIES:
+        profile = results[series].monthly_profile
+        colour = SERIES_COLOURS[series]
+        ax.fill_between(MONTHS, _profile_points(profile, "minimum"),
+                        _profile_points(profile, "maximum"), color=colour, alpha=0.13)
+        ax.plot(MONTHS, _profile_points(profile, "median"), color=colour,
+                linestyle=LINE_STYLES[series], linewidth=2.2, marker="o",
+                markersize=3.8, label=LABELS[series])
+    _plot_frame(ax)
+    ax.axhline(100, color=MUTED, linestyle=":", linewidth=1.1)
+    ax.set_xticks(MONTHS, MONTH_ABBR)
+    ax.set_xlim(0.6, 12.4)
+    fig.text(0.082, 0.92, "The seasonal sales calendar", fontsize=17, weight="bold", color=INK)
+    fig.text(0.082, 0.851, "Ontario restaurants | 2022-2025", fontsize=11, color=MUTED)
+    fig.text(0.082, 0.801, "Index (100 = same-year average month)", fontsize=9, color=MUTED)
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="center", bbox_to_anchor=(0.5, 0.183), frameon=False,
+               ncols=2, fontsize=10, labelcolor=INK, handlelength=3)
+    fig.text(0.082, 0.13, "Lines show the median. Bands show the four-year observed range.",
+             fontsize=9, color=MUTED)
+    fig.text(0.082, 0.087,
+             "Adapted from Statistics Canada, Monthly survey of food services and drinking places",
+             fontsize=7.7, color=MUTED)
+    fig.text(0.082, 0.055,
+             "(Table 21-10-0019-01), January 2022 to December 2025. This does not constitute an",
+             fontsize=7.7, color=MUTED)
+    fig.text(0.082, 0.023,
+             "endorsement by Statistics Canada of this product.", fontsize=7.7, color=MUTED)
+    _save_image(fig, dest)
+
+
+def _sales_image(results):
+    fig = Figure(figsize=(8.4, 3.35), facecolor=WHITE)
+    ax = fig.add_axes((0.078, 0.24, 0.89, 0.67))
+    dates = [date(year, month, 1) for year in YEARS for month in MONTHS]
+    for series in SERIES:
+        observations = results[series].sales
+        ax.plot(dates, [observations[year, month] / 1_000_000 for year in YEARS
+                        for month in MONTHS], color=SERIES_COLOURS[series],
+                linestyle=LINE_STYLES[series], linewidth=2.2, label=LABELS[series])
+    _plot_frame(ax)
+    ax.xaxis.set_major_locator(mdates.YearLocator())
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    ax.set_xlim(dates[0], dates[-1])
+    ax.set_ylim(bottom=0)
+    fig.text(0.078, 0.938, "Monthly sales (CAD billions)", fontsize=10, color=MUTED)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), frameon=False,
+              ncols=2, fontsize=10, labelcolor=INK, handlelength=3)
+    image = BytesIO()
+    _save_image(fig, image)
+    return image
+
+
+def _daily_image(results):
+    fig = Figure(figsize=(8.4, 3.14), facecolor=WHITE)
+    left, right = fig.subplots(1, 2, sharey=True)
+    fig.subplots_adjust(left=0.083, right=0.98, bottom=0.235, top=0.78, wspace=0.12)
+    for series, ax in zip(SERIES, (left, right)):
+        result = results[series]
+        _plot_frame(ax)
+        ax.axhline(100, color=MUTED, linestyle=":", linewidth=1)
+        ax.plot(MONTHS, _profile_points(result.monthly_profile, "median"), color=MUTED,
+                linewidth=1.7, linestyle="--", label="Monthly")
+        ax.plot(MONTHS, _profile_points(result.daily_profile, "median"), color=SERIES_COLOURS[series],
+                linewidth=2.1, marker="o", markersize=3, label="Per calendar day")
+        tick_months = (1, 3, 5, 7, 9, 11)
+        ax.set_xticks(tick_months, [MONTH_ABBR[month - 1] for month in tick_months])
+        ax.set_title(LABELS[series], fontsize=12, loc="center", color=INK, pad=12)
+    fig.text(0.083, 0.946, "Median index (100 = corresponding same-year average)",
+             fontsize=10, color=MUTED)
+    handles, labels = left.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 0.029),
+               ncols=2, frameon=False, fontsize=10, labelcolor=INK, handlelength=3)
+    image = BytesIO()
+    _save_image(fig, image)
+    return image
+
+
+def _month_name(month):
+    return MONTH_NAMES[month - 1]
+
+
+def _extremes(profile):
+    return (min(MONTHS, key=lambda month: profile[month].median),
+            max(MONTHS, key=lambda month: profile[month].median))
+
+
+def _pct_change(index):
+    delta = index - 100
+    direction = "above" if delta >= 0 else "below"
+    return f"{abs(delta):.0f}% {direction}"
+
+
+def _profile_labels(results, series):
+    profile = results[series].monthly_profile
+    low, high = _extremes(profile)
+    return low, high, profile[low].median, profile[high].median
+
+
+def _cover(page, results):
+    page.text("SALES PLANNING BRIEF  /  ONTARIO", 48, size=10, bold=True, colour=BLUE)
+    page.bar(68)
+    page.box(MARGIN, 84, CONTENT, 203, colour=INK)
+    page.text("Ontario restaurant<br/>sales seasonality", 109, x=MARGIN + 26,
+              width=CONTENT - 52, size=43, leading=46, bold=True, colour=WHITE)
+    page.text("A four-year benchmark for budgeting and scheduling",
+              220, x=MARGIN + 26, width=CONTENT - 52, size=15, colour=WHITE)
+    page.text("January 2022 to December 2025", 249, x=MARGIN + 26,
+              width=CONTENT - 52, size=10, colour=WHITE)
+
+    page.text("How much should a typical month move the sales budget?", 313,
+              size=17, bold=True)
+    page.text("Use provincial history to flag months worth stress-testing, then size any "
+              "staffing or purchasing changes from your own sales and transaction records.",
+              344, size=12.5)
+    card_width = (CONTENT - 14) / 2
+    for pos, series in enumerate(SERIES):
+        low, high, low_value, high_value = _profile_labels(results, series)
+        x = MARGIN + pos * (card_width + 14)
+        page.box(x, 406, card_width, 120)
+        page.text(LABELS[series].upper(), 421, x=x + 14, width=card_width - 28,
+                  size=9, bold=True, colour=SERIES_COLOURS[series])
+        page.text(f"{high_value - low_value:.1f} points", 443, x=x + 14,
+                  width=card_width - 28, size=24, bold=True)
+        page.text(f"Gap between {_month_name(low)} and {_month_name(high)}, the lowest "
+                  "and highest median months.",
+                  482, x=x + 14, width=card_width - 28, size=10, colour=MUTED)
+
+    top = page.note("How to use this report",
+                    "Pages 2-4 show the dollar totals, the seasonal calendar and how it changes "
+                    "when months are put on a per-day basis. Page 5 walks through a budget "
+                    "example. Pages 6-7 document the methods and limitations.",
+                    561)
+    page.text("Categories include full-service restaurants and limited-service eating places. "
+              "All amounts are current Canadian dollars.",
+              top + 14, size=10, colour=MUTED)
+    page.footer(1, 7)
+
+
+def _sales_page(page, results):
+    top = page.header("Market context", "How large are the two markets?",
+                      "Unadjusted monthly receipts show the dollars that flow through the two "
+                      "Ontario restaurant categories, before accounting for differences in year size.")
+    page.plot(_sales_image(results), top, height=201)
+    top += 212
+    page.text("Figure 1. Monthly receipts for each category, in current Canadian dollars.",
+              top, size=10, colour=MUTED)
+
+    top += 34
+    page.text("Annual receipts", top, size=15, bold=True)
+    rows = [(year,
+             f"${results['full_service'].annual_totals[year] / 1_000_000:.2f}B",
+             f"${results['limited_service'].annual_totals[year] / 1_000_000:.2f}B")
+            for year in YEARS]
+    top = page.table(("Year", "Full-service", "Limited-service"), rows, (118, 193, 193), top + 28)
+    page.note("Why compare within each year?",
+              "A month in a larger sales year can outrank a month that did well relative "
+              "to its own year. Referencing each year's monthly average puts seasonal "
+              "timing on a common scale. The annual figures describe receipts in dollar "
+              "terms and include changes in prices as well as sales activity.",
+              top + 24)
+    page.footer(2, 7)
+
+
+def _season_page(page, results, preview_path):
+    top = page.header("Monthly sales", "Where the calendar matters most",
+                      "An index of 100 represents the same year's average month. An index of 110 "
+                      "represents sales 10% above that average.")
+    page.plot(preview_path, top - 13, height=261)
+    top += 263
+    page.text("Figure 2. Each median and band is based on four values, one per year.",
+              top, size=10, colour=MUTED)
+    rows = []
+    for series in SERIES:
+        low, high, low_value, high_value = _profile_labels(results, series)
+        profile = results[series].monthly_profile
+        for label, month, value in (("Low", low, low_value), ("High", high, high_value)):
+            cell = profile[month]
+            rows.append((LABELS[series], f"{label}: {_month_name(month)}", f"{value:.1f}",
+                         f"{cell.minimum:.1f} to {cell.maximum:.1f}"))
+    top = page.table(("Category", "Extreme month", "Median", "Observed range"),
+                     rows, (128, 142, 87, 147), top + 25)
+    page.note("Read the median alongside the range",
+              "The marker summarizes a month across years. The shaded band shows the lowest "
+              "and highest observed indices for that month. A wide band signals that the "
+              "experience varied across these four years.",
+              top + 25)
+    page.footer(3, 7)
+
+
+def _day_page(page, results):
+    top = page.header("Calendar sensitivity", "What changes on a per-day basis?",
+                      "Monthly totals matter for cash receipts. Sales per calendar day put "
+                      "months of different lengths on a comparable footing.")
+    page.plot(_daily_image(results), top, height=188)
+    top += 197
+    page.text("Figure 3. Medians of four yearly indices using the two denominators.",
+              top, size=10, colour=MUTED)
+
+    rows = [(LABELS[series], _month_name(month),
+             f"{results[series].monthly_profile[month].median:.1f}",
+             f"{results[series].daily_profile[month].median:.1f}")
+            for series in SERIES for month in (2, 12)]
+    top = page.table(("Category", "Month", "Monthly", "Per calendar day"), rows,
+                     (131, 102, 102, 169), top + 28)
+    top = page.note("February is the shorter-month check",
+                    "A shorter calendar month has fewer days to earn revenue. For that reason, "
+                    "the February reading rises when measured per day. December provides a "
+                    "31-day comparison. The daily measure still combines all weekdays, "
+                    "weekends, holidays and actual closures.",
+                    top + 23)
+    months = [_month_name(_extremes(results[series].daily_profile)[0]) for series in SERIES]
+    daily_lows = (
+        f"{months[0]} is the lowest median month per day in both categories."
+        if months[0] == months[1]
+        else f"The lowest median months per day are {months[0]} for full-service "
+             f"and {months[1]} for limited-service."
+    )
+    page.note("Pick the unit that fits the decision",
+              f"{daily_lows} For a monthly cash plan, start with monthly receipts. "
+              "For trading pace, consult your own opening days, traffic and service capacity.",
+              top + 21)
+    page.footer(4, 7)
+
+
+def _playbook(page, results):
+    top = page.header("Operating example", "Build a two-sided budget check",
+                      "Start with current store data for the dollar baseline, then use a "
+                      "matching provincial category to choose scenarios worth discussing.")
+    profile = results["full_service"].monthly_profile
+    low, high = _extremes(profile)
+    baseline = 80_000
+    rows = []
+    for month in (low, high):
+        cell = profile[month]
+        rows.append((_month_name(month), f"{cell.median:.1f}",
+                     f"${baseline * cell.median / 100:,.0f}",
+                     f"${baseline * cell.minimum / 100:,.0f} to "
+                     f"${baseline * cell.maximum / 100:,.0f}"))
+    page.box(MARGIN, top, CONTENT, 81)
+    page.text("Illustration with a CAD $80,000 baseline month", top + 14,
+              x=MARGIN + 16, width=CONTENT - 32, size=14, bold=True)
+    page.text("Multiply the baseline by the full-service index divided by 100. "
+              "Dollar examples use the unrounded provincial medians and extremes.",
+              top + 39, x=MARGIN + 16, width=CONTENT - 32, size=10.5)
+    top = page.table(("Month", "Median index", "Median case", "Observed-index cases"), rows,
+                     (101, 102, 109, 192), top + 99) + 32
+
+    steps = (
+        ("1. Check local fit", "Compare the benchmark with your own monthly point-of-sale totals "
+         "and opening calendar for at least one complete year. Flag months that behave "
+         "differently in your catchment or service model."),
+        ("2. Stress-test cash separately", "For a soft month, compare the lower sales scenario "
+         "with rent, payroll and supplier payment dates. Model costs and cash timing explicitly."),
+        ("3. Separate demand from capacity", "Before a strong month, check transactions per open "
+         "day and peak-hour capacity. Use those measures to adjust shift coverage and ordering."),
+    )
+    for title, body in steps:
+        top = page.note(title, body, top) + 20
+    page.text("These figures illustrate arithmetic using provincial history. A store's observed "
+              "results and current costs are the inputs for its own budget.",
+              top + 3, size=10, colour=MUTED)
+    page.footer(5, 7)
+
+
+def _methods(page, provenance):
+    top = page.header("Data and methods", "From survey table to sales index",
+                      "The comparison uses 96 observations: 48 months for each of two Ontario "
+                      "industry categories.")
+    steps = (
+        ("1. Scope", "Use the unadjusted Ontario series for full-service restaurants and "
+         "limited-service eating places, January 2022 through December 2025. "
+         "Special food services and drinking places fall outside the two series."),
+        ("2. Input checks", "Require one positive, published sales value for every category "
+         "and month. Values originate in thousands of current Canadian dollars. "
+         "The example uses the published values directly, without imputing missing months."),
+        ("3. Monthly index", "Divide a month's sales by the sum of its category's 12 monthly "
+         "sales in that year divided by 12. Multiply by 100. An index of 90 corresponds "
+         "to sales 10% below that year's monthly average."),
+        ("4. Daily index", "Divide monthly sales by the number of calendar days in the month. "
+         "Divide that daily amount by annual sales per calendar day and multiply by 100. "
+         "The calculation uses 366 days in 2024 and 365 in the other three years."),
+        ("5. Four-year profile", "For each calendar month and category, compute the median "
+         "of the four yearly index values. Take the minimum and maximum as the observed "
+         "range. Calculations use unrounded values."),
+    )
+    for title, body in steps:
+        top = page.note(title, body, top) + 18
+    quality = provenance.get("quality_counts")
+    if quality:
+        breakdown = ", ".join(f"{escape(str(status))}: {count}"
+                              for status, count in sorted(quality.items()))
+        top = page.text(f"<b>Published quality flags</b> ({breakdown}). "
+                        "Statistics Canada defines A as excellent.", top,
+                        size=10, colour=MUTED) + 10
+    page.text("If the annual total is CAD $960,000, the monthly "
+              "baseline is CAD $80,000. A month with CAD $88,000 scores 110.",
+              top, size=10, colour=MUTED)
+    page.footer(6, 7)
+
+
+def _recent_median(result, month):
+    values = sorted(result.monthly_index[year, month] for year in YEARS[1:])
+    return values[len(values) // 2]
+
+
+def _limitations(page, results, provenance):
+    top = page.header("Interpretation and sources", "How far the benchmark travels",
+                      "Use these as descriptive comparisons for Ontario. Treat the values as "
+                      "historical context for testing decisions against your own records.")
+    full = results["full_service"]
+    jan = full.monthly_profile[1]
+    jan_2022 = full.monthly_index[2022, 1]
+    recent_jan = _recent_median(full, 1)
+    top = page.note("A closer look at January 2022",
+                    f"The full-service index for January 2022 was {jan_2022:.1f}, compared with "
+                    f"a January median of {jan.median:.1f} across 2022-2025 and {recent_jan:.1f} "
+                    "across 2023-2025. "
+                    "Ontario eased January 2022 indoor dining restrictions at the end of that month. "
+                    "The difference is descriptive and may reflect multiple concurrent factors.",
+                    top) + 17
+    top = page.note("Four years and provincial totals",
+                    "The observed range describes the four study years. It gives no calibrated "
+                    "coverage for future sales. Regional conditions, business mix, openings, "
+                    "closures and prices can change how the aggregate relates to an individual "
+                    "restaurant. Calendar days also differ from days open.",
+                    top) + 17
+    top = page.note("Published estimates can change",
+                    "Statistics Canada combines survey responses, administrative data and "
+                    "modeled values. Revisions can change past values. In addition, the profile "
+                    "uses each year's complete sales history and is a retrospective benchmark.",
+                    top) + 21
+
+    page.bar(top)
+    top = page.text("Sources and provenance", top + 11, size=14, bold=True)
+    sources = (
+        ("Statistics Canada. Table 21-10-0019-01, Monthly survey of food services and drinking places.",
+         TABLE_URL),
+        ("Statistics Canada. Monthly Survey of Food Services and Drinking Places methodology.",
+         METHOD_URL),
+        ("Statistics Canada Open Licence.", LICENCE_URL),
+        ("Government of Ontario. January 2022 public health measures and reopening dates.",
+         "https://news.ontario.ca/en/release/1001451/ontario-outlines-steps-to-cautiously-and-gradually-ease-public-health-measures"),
+    )
+    for label, url in sources:
+        top = page.text(f'<link href="{escape(url)}" color="{BLUE}">{escape(label)}</link>',
+                        top + 5, size=9.5, colour=BLUE)
+    top = page.text(f"Data retrieved {provenance['retrieved_on']} (UTC). "
+                    "Full hashes and build inputs are in the generated provenance JSON.",
+                    top + 11, size=9.5, colour=MUTED)
+    page.text(ATTRIBUTION, top + 8, size=9.2, colour=MUTED)
+    page.footer(7, 7)
+
+
+def _write_summary(results, destination):
+    page = Page(destination, f"{TITLE} - One-page brief")
+    page.text("ONE-PAGE BRIEF  /  ONTARIO RESTAURANTS", 53, size=10, bold=True, colour=BLUE)
+    page.bar(73)
+    top = page.text("Plan for the sales calendar", 94, size=35, leading=40, bold=True)
+    top = page.text("A benchmark for independent restaurant operators | 2022-2025",
+                    top + 8, size=13, colour=MUTED) + 24
+    page.box(MARGIN, top, CONTENT, 88, colour=INK)
+    page.text("Build the cash plan around your own sales history.", top + 13,
+              x=MARGIN + 17, width=CONTENT - 34, size=15, bold=True, colour=WHITE)
+    page.text("Use the provincial pattern to pick slower and busier months to test "
+              "before you set hiring, hours or inventory commitments.",
+              top + 39, x=MARGIN + 17, width=CONTENT - 34, size=11.5, colour=WHITE)
+
+    top += 111
+    for series in SERIES:
+        low, high, low_value, high_value = _profile_labels(results, series)
+        title = {"full_service": "Full-service restaurants",
+                 "limited_service": "Limited-service eating places"}[series]
+        top = page.note(title,
+                        f"The typical {_month_name(low)} was {_pct_change(low_value)} its year's "
+                        f"average month. The typical {_month_name(high)} was {_pct_change(high_value)}.",
+                        top) + 15
+    top = page.text("A typical value is the average of the middle two results from four years.",
+                    top - 3, size=10.5, colour=MUTED) + 17
+    daily_low = [_month_name(_extremes(results[series].daily_profile)[0]) for series in SERIES]
+    daily_comparison = (
+        f"{daily_low[0]} was weakest for both formats when comparing sales per calendar day."
+        if daily_low[0] == daily_low[1]
+        else f"Sales per calendar day were weakest in {daily_low[0]} for full-service "
+             f"and {daily_low[1]} for limited-service."
+    )
+    top = page.note("Why count the days?",
+                    f"{daily_comparison} Use monthly receipts for the cash budget and your "
+                    "own transactions per day open for staffing.",
+                    top) + 16
+    top = page.note("One step to take",
+                    "Pick a recent low month for your store. Compare expected cash receipts with "
+                    "payroll and supplier bills. Then check that any proposed staffing change "
+                    "reflects your opening schedule and real transaction counts.",
+                    top) + 16
+    top = page.text("The figures combine different restaurants across Ontario and include price "
+                    "changes. They describe four past years. Your neighbourhood and store "
+                    "may follow a different calendar.", top, size=10.5, colour=MUTED)
+    attribution = f'<link href="{TABLE_URL}" color="{BLUE}">{ATTRIBUTION}</link>'
+    page.text(attribution, top + 13, size=9, colour=MUTED)
+    page.footer(1, 1)
+    page.save()
+
+
+def write_reports(results: Results, provenance: Mapping, pdf_dir: Path, preview_path: Path) -> None:
+    """Write two PDFs and the published PNG preview from the analyzed sales."""
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    preview_path.parent.mkdir(parents=True, exist_ok=True)
+    _profile_image(results, preview_path)
+    report = Page(pdf_dir / "ontario-restaurant-seasonality.pdf", TITLE)
+    _cover(report, results)
+    _sales_page(report, results)
+    _season_page(report, results, preview_path)
+    _day_page(report, results)
+    _playbook(report, results)
+    _methods(report, provenance)
+    _limitations(report, results, provenance)
+    report.save()
+    _write_summary(results, pdf_dir / "summary.pdf")
