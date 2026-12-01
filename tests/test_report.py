@@ -53,3 +53,17 @@ def test_tied_extrema_appear_in_cover_table_and_brief(tmp_path):
     assert "individual month stress tests" in _text(report.pages[4])
     assert "sum of all 12" in _text(report.pages[4])
     assert "Preliminary: 2. Revised: 1." in _text(report.pages[5])
+
+
+def test_worked_scenario_uses_the_unrounded_index_in_both_pdfs(tmp_path):
+    report, summary = _render(tmp_path, [91] + [100] * 11)
+    budget_page = _text(report.pages[4])
+    one_page = _text(summary.pages[0])
+
+    assert "Median index (rounded)" in budget_page
+    assert "Dollar amounts use unrounded indices" in budget_page
+    assert "January 91.7 $73,350" in budget_page
+    assert "Worked full-service scenario" in one_page
+    assert "January" in one_page and "$80,000" in one_page
+    assert "CAD $73,350 in nominal sales" in one_page
+    assert "card settlement" in one_page

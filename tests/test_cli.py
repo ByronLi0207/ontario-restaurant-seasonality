@@ -2,8 +2,12 @@ import csv
 import json
 import subprocess
 import sys
+from calendar import month_name
+from datetime import date
+from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
+from statistics import median
 
 from PIL import Image, ImageChops, ImageStat
 from pypdf import PdfReader
@@ -46,6 +50,47 @@ def _extrema(rows, series, column):
     return ((low["month"], float(low[column])), (high["month"], float(high[column])))
 
 
+def _check_release_readme(provenance, monthly, profile, rankings):
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    vintage = date.fromisoformat(provenance["retrieved_on"])
+    assert f"retrieved on {month_name[vintage.month]} {vintage.day}, {vintage.year}" in readme
+
+    full_low, full_high = _extrema(profile, "full_service", "monthly_median")
+    limited_low, limited_high = _extrema(profile, "limited_service", "monthly_median")
+    assert f"{month_name[int(full_low[0])]} had the lowest median monthly index" in readme
+    assert f"{full_low[1]:.1f} for full-service and {limited_low[1]:.1f} for limited-service" in readme
+    assert f"{month_name[int(full_high[0])]} led the full-service monthly index ({full_high[1]:.1f})" in readme
+
+    monthly_medians = sorted(
+        (float(row["monthly_median"]), row["month"])
+        for row in profile if row["series"] == "limited_service"
+    )
+    runner_up, winner = monthly_medians[-2:]
+    assert (f"{month_name[int(limited_high[0])]} had the highest median monthly index "
+            f"({limited_high[1]:.1f}), just {winner[0] - runner_up[0]:.2f} index points "
+            f"ahead of {month_name[int(runner_up[1])]}") in readme
+
+    nominal_medians = {
+        month: median(int(row["receipts_cad_thousands"]) for row in monthly
+                      if row["series"] == "limited_service" and row["reference_month"].endswith("-" + month))
+        for month in (row["month"] for row in profile if row["series"] == "limited_service")
+    }
+    nominal_leader = max(nominal_medians, key=nominal_medians.get)
+    assert f"{month_name[int(nominal_leader)]} had the highest median nominal monthly sales" in readme
+    full_daily, _ = _extrema(profile, "full_service", "daily_median")
+    limited_daily, daily_high = _extrema(profile, "limited_service", "daily_median")
+    assert f"{full_daily[1]:.1f} for full-service and {limited_daily[1]:.1f} for limited-service" in readme
+    assert (f"{month_name[int(daily_high[0])]} had the highest median per-calendar-day "
+            f"index for limited service ({daily_high[1]:.1f})") in readme
+
+    for year in ("2022", "2023", "2024", "2025"):
+        annual = rankings["limited_service", "monthly", "single_year", year]["highest_months"]
+        omitted = rankings["limited_service", "monthly", "omit_year", year]["highest_months"]
+        leaders = [" / ".join(month_name[int(month)] for month in entry.split("|"))
+                   for entry in (annual, omitted)]
+        assert f"| {year} | {leaders[0]} | {leaders[1]} |" in readme
+
+
 def test_snapshot_command_builds_reader_deliverables(tmp_path):
     result = subprocess.run(
         [sys.executable, "-m", "data_report", "--snapshot", "--output-dir", str(tmp_path)],
@@ -74,6 +119,15 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
     # Tolerate platform-dependent rendering and encoding while checking the plot's appearance.
     error = ImageStat.Stat(ImageChops.difference(preview, release_preview)).mean
     assert max(error) < 4
+
+    rebuilt_report = PdfReader(generation / "pdf" / REPORT)
+    published_report = PdfReader(EXAMPLES / REPORT)
+    for page_index in (1, 2, 3):
+        rebuilt_chart = rebuilt_report.pages[page_index].images[0].image
+        published_chart = published_report.pages[page_index].images[0].image
+        images = [image.convert("RGB").resize((180, 94), Image.Resampling.LANCZOS)
+                  for image in (rebuilt_chart, published_chart)]
+        assert max(ImageStat.Stat(ImageChops.difference(*images)).mean) < 4
 
     provenance = json.loads((generation / "provenance.json").read_text(encoding="utf-8"))
     assert provenance["source"] == "release snapshot"
@@ -105,8 +159,6 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
     assert _extrema(profile, "limited_service", "daily_median") == (
         ("01", 86.261904), ("06", 107.014371)
     )
-
-
     rankings = _read_csv(generation / "seasonal-ranks.csv")
     assert len(rankings) == 32
     assert rankings == _read_csv(EXAMPLES / "seasonal-ranks.csv")
@@ -126,6 +178,26 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
         for row in rankings
         if row["basis"] == "daily" and row["comparison"] == "omit_year"
     )
+    _check_release_readme(provenance, monthly, profile, by_group)
+
+    budget = _read_csv(generation / "annual-budget.csv")
+    assert budget == _read_csv(EXAMPLES / "annual-budget.csv")
+    shares = {(row["month"], row["series"]): row["annual_budget_share"] for row in profile}
+    for series in ("full_service", "limited_service"):
+        rows = [row for row in budget if row["series"] == series]
+        assert [row["month"] for row in rows] == [f"{month:02d}" for month in range(1, 13)]
+        assert {row["annual_budget_cad"] for row in rows} == {"960000"}
+        assert sum(int(row["allocated_cad"]) for row in rows) == 960_000
+        for row in rows:
+            assert row["annual_budget_share"] == shares[row["month"], series]
+        reported_share = sum(Decimal(row["annual_budget_share"]) for row in rows)
+        assert abs(reported_share - 1) < Decimal("0.000000001")
+
+
+def test_chart_companion_matches_the_public_csvs():
+    from scripts.chart_data import render_chart_data
+
+    assert render_chart_data(EXAMPLES) == (EXAMPLES / "chart-data.md").read_text(encoding="utf-8")
 
 
 def test_rank_export_preserves_ties(tmp_path):

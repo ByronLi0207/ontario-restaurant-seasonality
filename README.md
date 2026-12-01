@@ -2,7 +2,7 @@
 
 A reproducible analysis of Ontario restaurant seasonality using the median of each calendar month's within-year sales indices.
 
-The [one-page brief](examples/summary.pdf) and [full report](examples/ontario-restaurant-seasonality.pdf) show how an Ontario operator can stress-test individual months using a CAD $80,000 monthly sales baseline. To allocate a fixed annual sales budget, use each month's median index divided by the sum of the 12 median indices as its budget share. Use your store's collection and card-settlement dates to estimate when cash will arrive. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
+Page 5 of the [full report](examples/ontario-restaurant-seasonality.pdf) works through two individual-month scenarios for a CAD $80,000 monthly sales baseline. The [one-page brief](examples/summary.pdf) shows one full-service scenario and explains how to use collection and card-settlement dates for a cash plan. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
 
 ![Median within-year monthly sales indices for two Ontario restaurant formats. December leads for full service. July and August are nearly tied for limited service. The chart data are linked below.](examples/seasonal-profile.png)
 
@@ -19,6 +19,7 @@ January had the lowest median per-calendar-day index for both formats (82.6 for 
 
 - [Monthly nominal sales and both indices (CSV)](examples/monthly-sales.csv)
 - [Chart data with monthly and daily medians and ranges (CSV)](examples/seasonal-profile.csv)
+- [Text descriptions and tables for all three charts](examples/chart-data.md)
 - [Annual and leave-one-year-out rankings for both formats (CSV)](examples/seasonal-ranks.csv)
 - [Source metadata and hashes (JSON)](examples/provenance.json)
 - [Portfolio description](examples/portfolio.md)
@@ -33,6 +34,16 @@ uv run --locked python -m data_report --snapshot
 
 The first run installs the locked dependencies. Snapshot builds use the included data slice.
 
+## Allocate a fixed annual sales budget
+
+The [editable annual budget example](examples/annual-budget.csv) allocates CAD $960,000 across 12 months for each restaurant format. Each month's share is its median monthly index divided by the sum of that format's 12 monthly medians. The budget uses exact shares, assigns any leftover whole dollars by largest fractional remainder, and breaks exact ties by calendar order. The 12 dollar amounts sum to the chosen annual total for each format.
+
+To use another whole-dollar annual total, change the amount in this command:
+
+```sh
+uv run --locked python -m data_report --snapshot --annual-budget-cad 780000
+```
+
 ## Refresh from Statistics Canada
 
 Run the same command without `--snapshot` to download the current public table and rebuild the report for the same 2022 through 2025 window:
@@ -45,7 +56,7 @@ The live download requires internet access. Both modes run without a Statistics 
 
 ## Generated files
 
-Each successful build writes a complete generation under `output/runs/<id>/` and prints its location. Open `output/latest.json` and resolve the `generation` path relative to `output/` to find the latest complete set. The pointer updates after all eight files are ready. Earlier generations remain available for comparison.
+Each successful build writes a complete generation under `output/runs/<id>/` and prints its location. Open `output/latest.json` and resolve the `generation` path relative to `output/` to find the latest complete set. The pointer updates after all nine files are ready. Earlier generations remain available for comparison.
 
 | File within a generation | Contents |
 | --- | --- |
@@ -54,8 +65,9 @@ Each successful build writes a complete generation under `output/runs/<id>/` and
 | `seasonal-profile.png` | Monthly comparison chart |
 | `normalized-sales.csv` | Exact normalized input used for the build |
 | `monthly-sales.csv` | Nominal sales estimates, both indices, quality grade, and publication symbol |
-| `seasonal-profile.csv` | Calculated seasonal profiles |
+| `seasonal-profile.csv` | Seasonal medians, observed ranges, and normalized annual budget shares |
 | `seasonal-ranks.csv` | Lowest and highest months for each year and each omitted-year comparison |
+| `annual-budget.csv` | Monthly shares and whole-dollar allocations for each format |
 | `provenance.json` | Input source, retrieval date, separate quality and publication symbol counts, and SHA-256 hashes |
 
 Use `--output-dir PATH` to send the generated files to another directory.
@@ -66,7 +78,7 @@ In the CSVs, `receipts_cad_thousands` is the nominal sales measure named `Receip
 
 The analysis uses the unadjusted Ontario series for full-service restaurants and limited-service eating places in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These are provincial nominal sales totals in current Canadian dollars. They combine effects such as price changes, trading days, and changes in the mix or number of outlets. The historical profiles describe typical months in the selected years. Use local sales, collections, and cost records to set operating targets.
 
-The report includes the method and interpretation notes. Statistics Canada may revise published values over time. Use snapshot mode to reproduce the release data vintage. The code is MIT-licensed. Source data are governed by the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence). See the [data notes](data/README.md) for provenance and redistribution terms.
+The report includes the method and interpretation notes. Statistics Canada may revise published values over time. Use snapshot mode to reproduce the release data vintage and the [archived source ZIP](data/archive/21100019-eng-2026-12-01.zip) to audit its extraction. The code is MIT-licensed. Source data are governed by the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence). See the [data notes](data/README.md) for provenance and redistribution terms.
 
 Adapted from Statistics Canada, Monthly survey of food services and drinking places, Table 21-10-0019-01, January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product.
 

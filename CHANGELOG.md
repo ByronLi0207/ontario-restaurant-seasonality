@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Added normalized annual budget shares and a 12-month allocation for each
+  restaurant format. Whole-dollar allocations reconcile to the chosen total.
+- Added a worked sales scenario to the one-page brief and clarified rounding
+  for the indices and dollar amounts in the full report.
+- Archived the dated Statistics Canada ZIP, verified the extraction offline,
+  and extended the disclosure scan to cover archive contents.
+- Added a text and table companion for the three report charts. Added
+  regression checks for the embedded chart previews and the README's
+  headline figures and omission table.
+
 - Kept index ratios exact through median and ranking calculations so
   mathematically equal results share the same rank.
 - Distinguished nominal-dollar, monthly-index, and per-calendar-day-index

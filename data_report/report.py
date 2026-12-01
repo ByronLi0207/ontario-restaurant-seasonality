@@ -41,6 +41,7 @@ WHITE = "#FFFFFF"
 WIDTH, HEIGHT = letter
 MARGIN = 54
 CONTENT = WIDTH - 2 * MARGIN
+EXAMPLE_MONTHLY_BASELINE_CAD = 80_000
 MONTH_NAMES = (
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
@@ -315,6 +316,10 @@ def _profile_labels(results, series):
     return extrema.low, extrema.high, profile[extrema.low[0]].median, profile[extrema.high[0]].median
 
 
+def _scenario_sales(index):
+    return round(EXAMPLE_MONTHLY_BASELINE_CAD * index / 100)
+
+
 def _cover(page, results):
     page.bookmark("Overview")
     page.text("SALES PLANNING BRIEF  /  ONTARIO", 48, size=10, bold=True, colour=BLUE)
@@ -343,10 +348,11 @@ def _cover(page, results):
                   width=card_width - 28, size=24, bold=True)
         if low == high:
             value = "100" if low_value == 100 else _decimal(low_value, 2)
-            label = f"All 12 monthly median indices equal {value}."
+            label = f"High-to-low spread.<br/>All 12 monthly median indices equal {value}."
         else:
-            label = (f"Monthly median index<br/>Low: {_ranked_months(low)}"
-                     f"<br/>High: {_ranked_months(high)}")
+            label = (f"High-to-low spread in the monthly median index<br/>"
+                     f"Low: {_ranked_months(low)} ({_decimal(low_value)})<br/>"
+                     f"High: {_ranked_months(high)} ({_decimal(high_value)})")
         page.text(label,
                   482, x=x + 14, width=card_width - 28, size=10, colour=MUTED)
 
@@ -421,9 +427,9 @@ def _season_page(page, results, preview_path):
                       f"for {first} and {second_count} for {second}.")
     else:
         comparison = "At least two months share one of the two highest monthly index ranks."
+    omission = _monthly_omission_note(limited, "high", "the monthly index high")
     page.note("Limited-service leaders by measure",
-              f"Highest median nominal sales: {nominal_leaders}. {comparison} "
-              "Page 7 shows what happens when each year is omitted.", top + 20)
+              f"Highest median nominal sales: {nominal_leaders}. {comparison} {omission}", top + 20)
     page.footer(3, 7)
 
 
@@ -485,27 +491,27 @@ def _playbook(page, results):
     profile = results["full_service"].monthly_profile
     extrema = _profile_extrema(profile)
     low, high = extrema.low[0], extrema.high[0]
-    baseline = 80_000
     rows = []
     for month in ((low,) if low == high else (low, high)):
         cell = profile[month]
         rows.append((_month_name(month), _decimal(cell.median),
-                     f"${round(baseline * cell.median / 100):,}",
-                     f"${round(baseline * cell.minimum / 100):,} to "
-                     f"${round(baseline * cell.maximum / 100):,}"))
+                     f"${_scenario_sales(cell.median):,}",
+                     f"${_scenario_sales(cell.minimum):,} to ${_scenario_sales(cell.maximum):,}"))
     page.box(MARGIN, top, CONTENT, 81)
-    page.text("Full-service example with a CAD $80,000 baseline month", top + 14,
+    page.text(f"Full-service example with a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} baseline month", top + 14,
               x=MARGIN + 16, width=CONTENT - 32, size=14, bold=True)
     page.text("Divide the last 12 months of store sales by 12 for a baseline. For individual month "
               "stress tests, multiply that baseline by the provincial index divided by 100.",
               top + 39, x=MARGIN + 16, width=CONTENT - 32, size=10.5)
-    top = page.table(("Month", "Median index", "Median case", "Observed-index cases"), rows,
-                     (101, 102, 109, 192), top + 99) + 21
+    top = page.table(("Month", "Median index (rounded)", "Median case", "Observed-index cases"),
+                     rows, (101, 102, 109, 192), top + 99)
+    top = page.text("Dollar amounts use unrounded indices and are rounded to whole dollars.",
+                    top + 6, size=9.5, colour=MUTED) + 13
 
     steps = (
         ("Allocate a fixed annual budget", "To make the monthly amounts add up to a fixed total, "
          "divide each month's median index by the sum of all 12 monthly median indices. "
-         "Multiply that share by the annual budget."),
+         "Multiply that share by the annual budget. See annual-budget.csv for both formats."),
         ("1. Check local fit", "Compare the benchmark with your own monthly point-of-sale totals "
          "and opening calendar for at least one complete year. Flag months that behave "
          "differently in your catchment or service model."),
@@ -651,13 +657,15 @@ def _write_summary(results, provenance, destination):
             headline = (f"Monthly median index low: {_ranked_months(low)} ({_pct_change(low_value)}). "
                         f"High: {_ranked_months(high)} ({_pct_change(high_value)}).")
         top = page.note(title, headline, top) + 15
-    peak_pair = _peak_pair(results["limited_service"])
+    limited = results["limited_service"]
+    peak_pair = _peak_pair(limited)
     comparison = ""
     if peak_pair:
         pair, gap = peak_pair
         first, second = map(_month_name, pair)
+        omission = _monthly_omission_note(limited, "high", "the monthly index high")
         comparison = (f" For limited service, {first} led {second} by "
-                      f"{_decimal(gap, 2)} monthly index points.")
+                      f"{_decimal(gap, 2)} monthly index points. {omission}")
     top = page.text("First compare each month's sales with its own year's average month. "
                     f"Then use the median of the four years' index values.{comparison}",
                     top - 3, size=10.5, colour=MUTED) + 17
@@ -672,10 +680,14 @@ def _write_summary(results, provenance, destination):
     top = page.note("Why count the days?",
                     f"{daily_comparison} Use your own transactions per day open for staffing.",
                     top) + 16
-    top = page.note("One step to take",
-                    "Pick a low sales scenario for your store. Estimate when cash will arrive "
-                    "using your collection and card settlement timing. Compare those inflows "
-                    "with the due dates for payroll and supplier bills.",
+    full_profile = results["full_service"].monthly_profile
+    example_month = _profile_extrema(full_profile).low[0]
+    scenario = _scenario_sales(full_profile[example_month].median)
+    top = page.note("Worked full-service scenario",
+                    f"Multiply a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} monthly baseline by the unrounded "
+                    f"{_month_name(example_month)} index divided by 100 to get about CAD ${scenario:,} "
+                    "in nominal sales. Use your collection and card settlement dates to estimate "
+                    "cash available for payroll and supplier bills.",
                     top) + 16
     top = page.text("These nominal sales figures combine different restaurants across Ontario "
                     "and include price changes. They describe four past years. Your neighbourhood "

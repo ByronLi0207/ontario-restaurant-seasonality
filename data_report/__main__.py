@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .analysis import MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema
+from .budget import DEFAULT_ANNUAL_BUDGET_CAD, allocate_annual_budget, annual_budget_shares
 from .data import load_live, load_snapshot
 
 
@@ -23,12 +24,17 @@ REPORT_FILES = (
     Path("monthly-sales.csv"),
     Path("seasonal-profile.csv"),
     Path("seasonal-ranks.csv"),
+    Path("annual-budget.csv"),
     Path("provenance.json"),
 )
 
 
 def _index_text(value):
     return f"{float(round(value, 6)):.6f}"
+
+
+def _share_text(value):
+    return f"{float(round(value, 10)):.10f}"
 
 
 def _write_monthly(path, results, dataset):
@@ -48,11 +54,11 @@ def _write_monthly(path, results, dataset):
                 ))
 
 
-def _write_profile(path, results):
+def _write_profile(path, results, shares_by_series):
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("month", "series", "monthly_median", "monthly_min", "monthly_max",
-                         "daily_median", "daily_min", "daily_max"))
+                         "daily_median", "daily_min", "daily_max", "annual_budget_share"))
         for month in MONTHS:
             for series in SERIES:
                 monthly = results[series].monthly_profile[month]
@@ -61,7 +67,22 @@ def _write_profile(path, results):
                     monthly.median, monthly.minimum, monthly.maximum,
                     daily.median, daily.minimum, daily.maximum,
                 )
-                writer.writerow((f"{month:02d}", series, *map(_index_text, scores)))
+                writer.writerow((f"{month:02d}", series, *map(_index_text, scores),
+                                 _share_text(shares_by_series[series][month])))
+
+
+def _write_annual_budget(path, results, shares_by_series, annual_budget_cad):
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("month", "series", "monthly_median_index", "annual_budget_share",
+                         "annual_budget_cad", "allocated_cad"))
+        for series in SERIES:
+            shares = shares_by_series[series]
+            allocation = allocate_annual_budget(shares, annual_budget_cad)
+            for month in MONTHS:
+                writer.writerow((f"{month:02d}", series,
+                                 _index_text(results[series].monthly_profile[month].median),
+                                 _share_text(shares[month]), annual_budget_cad, allocation[month]))
 
 
 def _write_ranks(path, results):
@@ -96,9 +117,11 @@ def _render(bundle, cache, results, provenance):
             del os.environ["MPLCONFIGDIR"]
 
 
-def _build(output_dir, snapshot):
+def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD):
     dataset = load_snapshot(SNAPSHOT_DIRECTORY) if snapshot else load_live()
     results = analyze(dataset.sales)
+    shares = {series: annual_budget_shares(result.monthly_profile)
+              for series, result in results.items()}
     runs_dir = output_dir / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)
     generation = runs_dir / uuid4().hex
@@ -110,8 +133,9 @@ def _build(output_dir, snapshot):
         _render(bundle, staging / ".matplotlib", results, dataset.provenance)
         (bundle / "normalized-sales.csv").write_bytes(dataset.normalized_csv)
         _write_monthly(bundle / "monthly-sales.csv", results, dataset)
-        _write_profile(bundle / "seasonal-profile.csv", results)
+        _write_profile(bundle / "seasonal-profile.csv", results, shares)
         _write_ranks(bundle / "seasonal-ranks.csv", results)
+        _write_annual_budget(bundle / "annual-budget.csv", results, shares, annual_budget_cad)
         (bundle / "provenance.json").write_text(
             json.dumps(dataset.provenance, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
@@ -150,9 +174,15 @@ def main(argv=None):
         "--output-dir", type=Path, default=Path("output"),
         help="Write versioned reports and latest.json under this directory (default: output).",
     )
+    parser.add_argument(
+        "--annual-budget-cad", type=int, default=DEFAULT_ANNUAL_BUDGET_CAD,
+        help="Annual sales budget in whole CAD dollars per format (default: %(default)s).",
+    )
     args = parser.parse_args(argv)
+    if args.annual_budget_cad < 0:
+        parser.error("--annual-budget-cad must be nonnegative")
     try:
-        _build(args.output_dir, args.snapshot)
+        _build(args.output_dir, args.snapshot, args.annual_budget_cad)
     except (OSError, ValueError) as error:
         print(f"Report build failed: {error}", file=sys.stderr)
         return 1

@@ -13,11 +13,10 @@ GitHub Actions runs the snapshot workflow on Ubuntu with Python 3.9 through 3.13
 
 ## Verify the release extraction
 
-Snapshot mode checks the bundled CSV against its recorded digest. To check the
-upstream extraction, download the English CSV ZIP using the URL in
-`data/snapshot.json` and save it as `output/21100019-eng.zip`. If Statistics
-Canada has revised the archive, use a saved copy from the recorded retrieval
-date. The live URL serves the current ZIP.
+Snapshot mode checks the bundled CSV against its recorded digest. The dated
+ZIP under `data/archive/` contains the original English archive from the
+retrieval date in `data/snapshot.json`. The following check uses those exact
+bytes to verify the SHA-256 and repeat the extraction without a network call.
 
 ```sh
 uv run --locked python - <<'PY'
@@ -29,7 +28,8 @@ import json
 from data_report.data import SNAPSHOT_NAME, dataset_from_archive
 
 metadata = json.loads(Path("data/snapshot.json").read_text(encoding="utf-8"))
-payload = Path("output/21100019-eng.zip").read_bytes()
+archive = Path("data/archive") / f"21100019-eng-{metadata['retrieved_on']}.zip"
+payload = archive.read_bytes()
 if sha256(payload).hexdigest() != metadata["source_zip_sha256"]:
     raise SystemExit("The ZIP differs from the recorded release archive.")
 result = dataset_from_archive(payload, date.fromisoformat(metadata["retrieved_on"]))
@@ -42,9 +42,9 @@ PY
 ## Refresh the release data
 
 1. Run `uv run --locked python -m data_report --output-dir output/live`. Read `output/live/latest.json` and open the generation it names.
-2. Copy that generation's `normalized-sales.csv` to `data/ontario_restaurant_sales_2022_2025.csv` and its `provenance.json` to `data/snapshot.json` as a pair. Copy the CSV as bytes to preserve the SHA-256. The provenance must be from the same live generation.
-3. Run `uv run --locked python -m data_report --snapshot --output-dir output/release`. From the generation named in `output/release/latest.json`, copy the two PDFs, preview PNG, monthly sales CSV, profile CSV, ranks CSV, and provenance JSON to `examples/`, using their filenames without the generation directories.
-4. Check the retrieval date, source quality and publication symbols, headline results, and sample figures in the README and data notes. Run the tests and public scan on the release generation.
+2. Copy that generation's `normalized-sales.csv` to `data/ontario_restaurant_sales_2022_2025.csv` and its `provenance.json` to `data/snapshot.json` as a pair. Copy the CSV as bytes to preserve the SHA-256. Save the exact upstream ZIP under `data/archive/` using the retrieval date in its filename, then verify the extraction. The live download URL in the metadata serves the current archive.
+3. Run `uv run --locked python -m data_report --snapshot --output-dir output/release`. From the generation named in `output/release/latest.json`, copy the two PDFs, preview PNG, monthly sales CSV, profile CSV, ranks CSV, annual budget CSV, and provenance JSON to `examples/`, using their filenames without the generation directories. Run `uv run --locked python scripts/chart_data.py output/release` to regenerate the Markdown chart companion.
+4. Update the retrieval date, source quality, publication symbols, headline results, omission table, and archive links in the README and data notes. Run the tests and public scan on the release generation. The tests compare the public figures and omission table with the snapshot exports.
 
 Use the bundled data slice for routine tests. Report download failures with the source URL, error, and Python version. When changing the analysis, include a small input with known expected results and explain how the change affects interpretation. Preserve source attribution on distributed data and derived reports.
 
