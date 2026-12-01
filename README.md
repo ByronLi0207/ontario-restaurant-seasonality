@@ -21,8 +21,8 @@ January had the lowest median per-calendar-day index for both formats (82.6 for 
 
 - [Monthly nominal sales and both indices (CSV)](examples/monthly-sales.csv)
 - [Chart data with monthly and daily medians and ranges (CSV)](examples/seasonal-profile.csv)
-- [Text descriptions and tables for all three charts](examples/chart-data.md)
 - [Full report (PDF)](examples/ontario-restaurant-seasonality.pdf)
+- [Text descriptions and tables for all three PDF charts](examples/chart-data.md)
 - [Annual and leave-one-year-out rankings for both formats (CSV)](examples/seasonal-ranks.csv)
 - [Source metadata and hashes (JSON)](examples/provenance.json)
 - [Portfolio description](examples/portfolio.md)
@@ -35,11 +35,13 @@ Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) an
 uv run --locked python -m data_report --snapshot
 ```
 
-The first run installs the locked dependencies. The HTML chart companion and budget CSV are included beside the PDFs so the PDF links can be opened with the files together. To stage the browser report and ZIP from one completed build, follow the [contributor refresh steps](CONTRIBUTING.md#refresh-the-release-data).
+Open the printed `output/runs/<id>/pdf/summary.pdf` path first. The run prints its generation directory, and `output/latest.json` also points to that directory. The first run installs the locked dependencies. Keep the HTML chart companion and budget CSV beside the PDFs when moving the generated files. To stage the browser report and ZIP, follow the [contributor refresh steps](CONTRIBUTING.md#refresh-the-release-data).
 
 ## Allocate a fixed annual sales budget
 
-Open the [editable worksheet](examples/annual-budget.xlsx). Set the whole-dollar annual budget in B4 within the limit shown in G5, select a restaurant format in D4, and replace the synthetic monthly sales and days open in B9:C20 with your own figures. Compare your monthly sales shares with the provincial shares and review your sales per open day. The worksheet normalizes the published rounded shares and recalculates the 12 whole-dollar allocations to the selected annual total.
+Open the [editable worksheet](examples/annual-budget.xlsx). Set the whole-dollar annual budget in B4 within the limit shown in G5, select a restaurant format in D4, and enter the POS record year in B6. Replace the synthetic monthly sales and days open in B9:C20. Review the monthly input checks in J9:J20 before comparing sales per open day. The worksheet uses the selected year's month lengths, including leap-year February.
+
+The worksheet normalizes rounded published shares. The CLI allocates from exact fractions. Rounding can move a dollar between months, as in the CAD $893,540 full-service and CAD $2,399,251 limited-service cases. The 12 allocations in each calculation still sum to the selected annual budget.
 
 The [annual budget CSV](examples/annual-budget.csv) is a static export that allocates CAD $960,000 across 12 months for each restaurant format. It displays rounded shares. The command uses exact shares, assigns leftover whole dollars by largest fractional remainder, and breaks exact ties by calendar order. The 12 dollar amounts sum to the chosen annual total for each format.
 
@@ -94,7 +96,7 @@ In the CSVs, `receipts_cad_thousands` is the nominal sales measure named `Receip
 
 ## Data and limitations
 
-The analysis uses the unadjusted Ontario series for full-service restaurants and limited-service eating places in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These are provincial nominal sales totals in current Canadian dollars. They combine effects such as price changes, trading days, and changes in the mix or number of outlets. The historical profiles describe typical months in the selected years. Use local sales, collections, and cost records to set operating targets.
+The analysis uses the unadjusted Ontario series for full-service restaurants and limited-service eating places in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These are provincial nominal sales totals in current Canadian dollars. They combine effects such as price changes, trading days, and changes in the mix or number of outlets. The four-year ranges describe observed outcomes. Calibrating future forecast coverage requires a separate forecast and validation. Within-year scaling preserves the timing of shocks such as the January 2022 drop. Use local sales, collections, and cost records to set operating targets.
 
 The report includes the method and interpretation notes. Statistics Canada may revise published values over time. Use snapshot mode to reproduce the release data vintage and the [archived source ZIP](data/archive/21100019-eng-2026-12-01.zip) to audit its extraction. The code is MIT-licensed. Source data are governed by the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence). See the [data notes](data/README.md) for provenance and redistribution terms.
 
@@ -104,7 +106,7 @@ Adapted from Statistics Canada, Monthly survey of food services and drinking pla
 
 Run the test suite with `uv run --locked pytest -q`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the CI matrix and snapshot refresh steps.
 
-Cite the project using [CITATION.cff](CITATION.cff). Cite Statistics Canada separately when using its data. Before publication, replace the author and repository-owner placeholders with the intended public attribution and repository URL.
+Cite the project using [CITATION.cff](CITATION.cff). Cite Statistics Canada separately when using its data.
 
 ## Development note
 

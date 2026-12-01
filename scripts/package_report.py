@@ -14,16 +14,28 @@ from zipfile import ZipFile, ZipInfo
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data_report.analysis import MONTHS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema
+from data_report.analysis import SERIES, YEARS, analyze, leave_one_year_out
 from data_report.chart_data import render_chart_data
+from data_report.report_facts import (
+    ATTRIBUTION,
+    EXAMPLE_MONTHLY_BASELINE_CAD,
+    OBSERVED_RANGE_CAVEAT,
+    WITHIN_YEAR_CAVEAT,
+    monthly_index_lead,
+    nominal_sales_leaders,
+    profile_extrema,
+    stress_cases,
+)
 
 
 LABELS = {"full_service": "Full-service", "limited_service": "Limited-service"}
-EXAMPLE_BASELINE = 80_000
 COPY_FILES = (
     "pdf/ontario-restaurant-seasonality.pdf", "pdf/summary.pdf", "pdf/chart-data.html",
     "seasonal-profile.png", "monthly-sales.csv", "seasonal-profile.csv", "seasonal-ranks.csv",
     "annual-budget.csv", "provenance.json",
+)
+EXAMPLE_FILE_NAMES = tuple(Path(name).name for name in COPY_FILES) + (
+    "report.md", "chart-data.md", "report-bundle.zip",
 )
 
 
@@ -57,11 +69,6 @@ def _names(months):
     return ", ".join(month_name[month] for month in months)
 
 
-def _extremes(profile):
-    ranks = month_extrema({month: value.median for month, value in profile.items()})
-    return ranks, profile[ranks.low[0]].median, profile[ranks.high[0]].median
-
-
 def render_report_markdown(generation):
     """Render a seven-section, GitHub-readable report using the exact input values."""
     sales = {name: {} for name in SERIES}
@@ -77,39 +84,40 @@ def render_report_markdown(generation):
     for name in SERIES:
         for rows, profile in ((monthly_rows, results[name].monthly_profile),
                               (daily_rows, results[name].daily_profile)):
-            ranks, low, high = _extremes(profile)
+            ranks = profile_extrema(profile)
+            low, high = profile[ranks.low[0]].median, profile[ranks.high[0]].median
             rows.append((LABELS[name], _names(ranks.low), _decimal(low),
                          _names(ranks.high), _decimal(high), _decimal(high - low)))
 
-    raw_high = month_extrema({
-        month: median(Fraction(limited.sales[year, month]) for year in YEARS)
-        for month in MONTHS
-    }).high
-    monthly_ranks, _, monthly_high_value = _extremes(limited.monthly_profile)
-    monthly_high = monthly_ranks.high
+    raw_high = nominal_sales_leaders(limited)
+    monthly_high = profile_extrema(limited.monthly_profile).high
     narrow_lead = ""
-    if len(monthly_high) == 1:
-        remaining = {
-            month: cell.median for month, cell in limited.monthly_profile.items()
-            if month not in monthly_high
-        }
-        runners = month_extrema(remaining).high
-        margin = _decimal(monthly_high_value - remaining[runners[0]], 2)
-        narrow_lead = f" It led {_names(runners)} by {margin} index points."
-    daily_high = _extremes(limited.daily_profile)[0].high
+    annual_leaders_table = ""
+    lead = monthly_index_lead(limited)
+    if lead:
+        narrow_lead = f" It led {_names(lead.runners)} by {_decimal(lead.gap, 2)} index points."
+        if len(lead.runners) == 1:
+            months = sorted((lead.month, *lead.runners))
+            headers = ("Period", *(f"{month_name[month]} index" for month in months))
+            rows = [(year, *(_decimal(limited.monthly_index[year, month], 6)
+                             for month in months)) for year in YEARS]
+            rows.append(("Four-year median", *(_decimal(limited.monthly_profile[month].median, 6)
+                                               for month in months)))
+            annual_leaders_table = (
+                "\n\nLimited-service monthly indices for the two leading months. "
+                "Values are shown to six decimal places.\n\n" + _table(headers, rows)
+            )
+    daily_high = profile_extrema(limited.daily_profile).high
     annual_rows = [
         (year, *(_decimal(Fraction(results[name].annual_totals[year], 1_000_000), 2)
                  for name in SERIES))
         for year in YEARS
     ]
-    full_ranks = _extremes(full.monthly_profile)[0]
-    stress_rows = []
-    for month in dict.fromkeys((full_ranks.low[0], full_ranks.high[0])):
-        cell = full.monthly_profile[month]
-        low, center, high = (round(EXAMPLE_BASELINE * index / 100)
-                             for index in (cell.minimum, cell.median, cell.maximum))
-        stress_rows.append((month_name[month], _decimal(cell.median), f"${center:,}",
-                            f"${low:,} to ${high:,}"))
+    stress_rows = [
+        (month_name[case.month], _decimal(case.median_index),
+         f"${case.median_sales:,}", f"${case.minimum_sales:,} to ${case.maximum_sales:,}")
+        for case in stress_cases(full.monthly_profile)
+    ]
 
     full_monthly_omit = leave_one_year_out(full.monthly_index)
     limited_monthly_omit = leave_one_year_out(limited.monthly_index)
@@ -150,9 +158,11 @@ Annual nominal sales in current Canadian dollars include changes in prices, busi
 
 ## 3. Monthly seasonality
 
-The solid and dashed lines in the [chart preview](seasonal-profile.png) show monthly median indices. The bands span the observed minimum and maximum in the four years.
+![Monthly median index lines and observed ranges for Ontario full-service and limited-service restaurants, with January 2022 marked for full-service.](seasonal-profile.png)
 
-For limited service, the highest median nominal monthly sales occurred in {_names(raw_high)}. The highest monthly median index occurred in {_names(monthly_high)}.{narrow_lead} The [chart table](chart-data.md#figure-2-monthly-index-medians-and-ranges) lists each month's median and range.
+The solid and dashed lines show monthly median indices. The bands span the observed minimum and maximum in the four years. The [chart table](chart-data.md#figure-2-monthly-index-medians-and-ranges) lists each month's median and range.
+
+For limited service, the highest median nominal monthly sales occurred in {_names(raw_high)}. The highest monthly median index occurred in {_names(monthly_high)}.{narrow_lead}{annual_leaders_table}
 
 ## 4. Calendar-day sensitivity
 
@@ -164,7 +174,7 @@ The daily index compares a month's sales per calendar day with the same year's s
 
 ## 5. Operating example
 
-With a CAD ${EXAMPLE_BASELINE:,} full-service baseline month, multiply the baseline by the month's unrounded index divided by 100. The observed-index scenarios apply the historical minimum and maximum in the same way.
+With a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} full-service baseline month, multiply the baseline by the month's unrounded index divided by 100. The observed-index scenarios apply the historical minimum and maximum in the same way.
 
 {_table(("Month", "Median index (rounded)", "Median case (CAD)", "Observed-index cases (CAD)"), stress_rows)}
 
@@ -184,14 +194,14 @@ Check the pattern against your own sales and days open. Use card settlement date
 
 ## 7. Interpretation and sources
 
-The full-service January 2022 monthly index was {_decimal(full.monthly_index[2022, 1])}. Its January median was {_decimal(full.monthly_profile[1].median)} across four years and {_decimal(january_without_2022)} when 2022 was omitted. Ontario eased indoor dining restrictions at the end of January 2022. The provincial change may reflect several factors.
+The full-service January 2022 monthly index was {_decimal(full.monthly_index[2022, 1])}. Its January median was {_decimal(full.monthly_profile[1].median)} across four years and {_decimal(january_without_2022)} when 2022 was omitted. Ontario eased indoor dining restrictions at the end of January 2022. The provincial change may reflect several factors. {WITHIN_YEAR_CAVEAT}
 
 The table recalculates the indices' monthly medians with one year omitted. It retains ties.
 
 {_table(("Year omitted", "Full-service monthly low", "Limited-service monthly high",
          "Full-service daily low", "Limited-service daily low", "Limited-service daily high"), sensitivity_rows)}
 
-The observed ranges describe the four study years. Prices, regional demand, business mix, opening days and revisions can make a store's sales differ from the provincial benchmark. Use local records and costs when setting an operating budget.
+{OBSERVED_RANGE_CAVEAT} The calculation uses the complete sales history for each study year. Prices, regional demand, business mix, opening days and revisions can make a store's sales differ from the provincial benchmark. Use local records and costs when setting an operating budget.
 
 - [Statistics Canada table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng)
 - [Statistics Canada survey methodology](https://www23.statcan.gc.ca/imdb/p2SV.pl?Function=getSurvey&Id=1533050)
@@ -199,7 +209,7 @@ The observed ranges describe the four study years. Prices, regional demand, busi
 - [Ontario January 2022 public health measures](https://news.ontario.ca/en/release/1001451/ontario-outlines-steps-to-cautiously-and-gradually-ease-public-health-measures)
 - [Data retrieval details and source hashes](provenance.json)
 
-Adapted from Statistics Canada, Monthly survey of food services and drinking places, Table 21-10-0019-01, January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product.
+{ATTRIBUTION}
 """
 
 
@@ -229,11 +239,11 @@ def publish_examples(generation, output_dir):
         (output_dir / name).write_bytes(data)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_root", type=Path, help="build directory containing latest.json")
-    parser.add_argument("--examples-dir", type=Path, default=Path("examples"))
-    args = parser.parse_args()
+    parser.add_argument("--examples-dir", type=Path, required=True, help="explicit staging directory")
+    args = parser.parse_args(argv)
     publish_examples(generation_from_latest(args.output_root), args.examples_dir)
     print(f"Staged public report examples in {args.examples_dir}.")
 

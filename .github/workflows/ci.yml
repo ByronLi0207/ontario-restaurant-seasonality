@@ -44,6 +44,11 @@ jobs:
           enable-cache: false
       - name: Install locked dependencies
         run: uv sync --locked
+      - name: Install the spreadsheet calculation engine
+        if: runner.os == 'Linux' && matrix.python-version == '3.12'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends libreoffice-calc
       - name: Run tests
         run: uv run --locked pytest -q
       - name: Build reports from the release snapshot
@@ -63,6 +68,8 @@ jobs:
           PY
       - name: Stage public examples from the generated report
         run: uv run --locked python scripts/package_report.py output/ci --examples-dir output/staged
+      - name: Compare staged content with the release
+        run: uv run --locked python scripts/check_release.py output/staged
       - name: Check public text
         run: uv run --locked python scripts/check_public_text.py output/ci output/staged
       - name: Check live download on manual runs

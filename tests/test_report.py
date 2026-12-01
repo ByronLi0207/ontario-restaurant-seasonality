@@ -1,7 +1,10 @@
+from pathlib import Path
+
 from pypdf import PdfReader
 
 from data_report.analysis import PERIODS, SERIES, analyze
 from data_report.report import write_reports
+from scripts.package_report import render_report_markdown
 
 
 def _render(tmp_path, monthly_sales, *, alternate_sales=None, limited_sales=None,
@@ -44,6 +47,11 @@ def test_flat_series_reports_all_months_instead_of_one_twice(tmp_path):
     assert "All 12 monthly median indices equal 100" in _text(summary.pages[0])
     assert "Individual years can still vary." in _text(summary.pages[0])
     assert "card settlement" in _text(summary.pages[0])
+    assert "Mar 1 Rent -$16,000 $3,360 -$16,000 $1,760" in _text(summary.pages[0])
+    assert "Mar 2 February card settlement (net) +$62,720 $66,080 +$56,448 $58,208" in _text(
+        summary.pages[0]
+    )
+    assert "The lowest downside balance is $1,760 on Mar 1." in _text(summary.pages[0])
     assert "Data retrieved 2026-12-01 (UTC)" in _text(summary.pages[0])
     assert "Publication symbols unknown" in _text(report.pages[5])
 
@@ -79,13 +87,31 @@ def test_worked_scenario_uses_the_unrounded_index_in_both_pdfs(tmp_path):
     assert "February" in one_page and "$80,000" in one_page
     assert "CAD $73,350 in nominal sales" in one_page
     assert "20% cash and 80% card with a 2% card fee" in one_page
-    assert "Expected collections from February sales" in one_page
-    assert "CAD $14,670 in February" in one_page
-    assert "CAD $57,506 on March 2" in one_page
-    assert "Feb 1 Opening cash $12,000" in one_page
-    assert "Feb 2 January card settlement (net) +$31,360 $43,360" in one_page
-    assert "Feb 15 Payroll -$25,000 $18,360" in one_page
-    assert "Feb 28 Cash collections from February sales +$14,670 $33,030" in one_page
+    assert "Feb 1 Opening cash $12,000 $12,000" in one_page
+    assert "Feb 2 January card settlement (net) +$31,360 $43,360 +$31,360 $43,360" in one_page
+    assert "Feb 15 Payroll -$25,000 $18,360 -$25,000 $18,360" in one_page
+    assert "Feb 22 Supplier payment -$15,000 $3,360 -$15,000 $3,360" in one_page
+    assert "Feb 28 February cash collections +$14,670 $18,030 +$14,670 $18,030" in one_page
+    assert "Mar 2 February card settlement (net) +$57,506 $59,536 +$57,506 $59,536" in one_page
+
+
+def test_browser_report_shows_the_near_tie_and_links_the_chart_tables():
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    report = render_report_markdown(examples)
+
+    assert "![Monthly median index lines and observed ranges" in report
+    assert "](seasonal-profile.png)" in report
+    assert "](chart-data.md#figure-2-monthly-index-medians-and-ranges)" in report
+    assert "It led July by 0.24 index points." in report
+    assert "| Period | July index | August index |" in report
+    assert "| 2022 | 109.814457 | 108.625426 |" in report
+    assert "| 2023 | 108.310033 | 107.535068 |" in report
+    assert "| 2024 | 107.780586 | 108.118891 |" in report
+    assert "| 2025 | 107.757265 | 108.449013 |" in report
+    assert "| Four-year median | 108.045310 | 108.283952 |" in report
+    assert "| February | 82.8 | $66,212 | $58,187 to $71,804 |" in report
+    assert "no calibrated coverage for future sales" in report
+    assert "January 2022 drop" in report
 
 
 def test_many_tied_months_keep_the_brief_attribution_above_the_footer(tmp_path):

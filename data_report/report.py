@@ -4,7 +4,6 @@ from datetime import date
 from fractions import Fraction
 from io import BytesIO
 from pathlib import Path
-from statistics import median
 from typing import Mapping
 from xml.sax.saxutils import escape
 
@@ -20,17 +19,22 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import KeepInFrame, Paragraph, Spacer, Table, TableStyle
 
 from .analysis import MONTHS, SERIES, YEARS, SeriesAnalysis, leave_one_year_out, month_extrema
+from .report_facts import (
+    ATTRIBUTION,
+    EXAMPLE_MONTHLY_BASELINE_CAD,
+    OBSERVED_RANGE_CAVEAT,
+    WITHIN_YEAR_CAVEAT,
+    monthly_index_lead,
+    nominal_sales_leaders,
+    profile_extrema,
+    scenario_sales,
+    stress_cases,
+)
 
 TITLE = "Ontario Restaurant Sales Seasonality"
 TABLE_URL = "https://doi.org/10.25318/2110001901-eng"
 METHOD_URL = "https://www23.statcan.gc.ca/imdb/p2SV.pl?Function=getSurvey&Id=1533050"
 LICENCE_URL = "https://www.statcan.gc.ca/en/terms-conditions/open-licence"
-ATTRIBUTION = (
-    "Adapted from Statistics Canada, Monthly survey of food services and drinking places "
-    "(Table 21-10-0019-01), January 2022 to December 2025. "
-    "This does not constitute an endorsement by Statistics Canada of this product."
-)
-
 INK = "#172C3C"
 MUTED = "#465C6D"
 RULE = "#D4DFE7"
@@ -42,7 +46,6 @@ WIDTH, HEIGHT = letter
 MARGIN = 54
 CONTENT = WIDTH - 2 * MARGIN
 FOOTER_TOP = 739
-EXAMPLE_MONTHLY_BASELINE_CAD = 80_000
 MONTH_NAMES = (
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
@@ -256,35 +259,12 @@ def _month_name(month):
     return MONTH_NAMES[month - 1]
 
 
-def _profile_extrema(profile):
-    return month_extrema({month: summary.median for month, summary in profile.items()})
-
-
-def _nominal_sales_leaders(result):
-    medians = {month: median(Fraction(result.sales[year, month]) for year in YEARS)
-               for month in MONTHS}
-    return month_extrema(medians).high
-
-
 def _ranked_months(months):
     if len(months) == len(MONTHS):
         return "All months"
     if len(months) <= 2:
         return " and ".join(_month_name(month) for month in months)
     return ", ".join(MONTH_ABBR[month - 1] for month in months)
-
-
-def _peak_pair(result):
-    medians = {month: cell.median for month, cell in result.monthly_profile.items()}
-    leaders = month_extrema(medians).high
-    if len(leaders) > 1:
-        return None
-    first = leaders[0]
-    runners = month_extrema({month: value for month, value in medians.items() if month != first}).high
-    if len(runners) > 1:
-        return None
-    second = runners[0]
-    return (first, second), medians[first] - medians[second]
 
 
 def _annual_peak_counts(result, pair):
@@ -294,7 +274,7 @@ def _annual_peak_counts(result, pair):
 
 
 def _monthly_omission_note(result, rank, label):
-    full_ranking = getattr(_profile_extrema(result.monthly_profile), rank)
+    full_ranking = getattr(profile_extrema(result.monthly_profile), rank)
     checks = leave_one_year_out(result.monthly_index)
     changes = [(year, getattr(check, rank)) for year, check in checks.items()
                if getattr(check, rank) != full_ranking]
@@ -317,12 +297,8 @@ def _pct_change(index):
 
 def _profile_labels(results, series):
     profile = results[series].monthly_profile
-    extrema = _profile_extrema(profile)
+    extrema = profile_extrema(profile)
     return extrema.low, extrema.high, profile[extrema.low[0]].median, profile[extrema.high[0]].median
-
-
-def _scenario_sales(index):
-    return round(EXAMPLE_MONTHLY_BASELINE_CAD * index / 100)
 
 
 def _cover(page, results):
@@ -423,13 +399,12 @@ def _season_page(page, results, preview_path):
     top = page.table(("Category", "Extreme month", "Median index", "Observed index range"),
                      rows, (128, 142, 87, 147), top + 25)
     limited = results["limited_service"]
-    nominal_leaders = _ranked_months(_nominal_sales_leaders(limited))
-    peak_pair = _peak_pair(limited)
-    if peak_pair:
-        pair, gap = peak_pair
-        first, second = map(_month_name, pair)
-        first_count, second_count = _annual_peak_counts(limited, pair)
-        comparison = (f"{first} led {second} by {_decimal(gap, 2)} points on the monthly median "
+    nominal_leaders = _ranked_months(nominal_sales_leaders(limited))
+    lead = monthly_index_lead(limited)
+    if lead and len(lead.runners) == 1:
+        first, second = map(_month_name, (lead.month, *lead.runners))
+        first_count, second_count = _annual_peak_counts(limited, (lead.month, *lead.runners))
+        comparison = (f"{first} led {second} by {_decimal(lead.gap, 2)} points on the monthly median "
                       f"index. Annual first-place counts, including ties, were {first_count} "
                       f"for {first} and {second_count} for {second}.")
     else:
@@ -451,7 +426,7 @@ def _day_page(page, results):
               top, size=10, colour=MUTED)
 
     limited = results["limited_service"]
-    limited_high = _profile_extrema(limited.daily_profile).high
+    limited_high = profile_extrema(limited.daily_profile).high
     comparison_months = sorted({1, 2, 12, *limited_high} if len(limited_high) == 1 else {1, 2, 12})
     rows = [(_month_name(month), *(
         _decimal(profile[month].median)
@@ -466,7 +441,7 @@ def _day_page(page, results):
                     "provides a 31-day comparison. The daily measure includes weekdays, "
                     "weekends, holidays and closures.",
                     top + 17)
-    troughs = [_profile_extrema(results[series].daily_profile).low for series in SERIES]
+    troughs = [profile_extrema(results[series].daily_profile).low for series in SERIES]
     omission_checks = [leave_one_year_out(results[series].daily_index) for series in SERIES]
     months = [_ranked_months(trough) for trough in troughs]
     daily_lows = (
@@ -496,15 +471,11 @@ def _playbook(page, results):
     top = page.header("Operating example", "Build a two-sided budget check",
                       "Start with current store data for the dollar baseline, then use a "
                       "matching provincial category to choose scenarios worth discussing.")
-    profile = results["full_service"].monthly_profile
-    extrema = _profile_extrema(profile)
-    low, high = extrema.low[0], extrema.high[0]
-    rows = []
-    for month in ((low,) if low == high else (low, high)):
-        cell = profile[month]
-        rows.append((_month_name(month), _decimal(cell.median),
-                     f"${_scenario_sales(cell.median):,}",
-                     f"${_scenario_sales(cell.minimum):,} to ${_scenario_sales(cell.maximum):,}"))
+    rows = [
+        (_month_name(case.month), _decimal(case.median_index),
+         f"${case.median_sales:,}", f"${case.minimum_sales:,} to ${case.maximum_sales:,}")
+        for case in stress_cases(results["full_service"].monthly_profile)
+    ]
     page.box(MARGIN, top, CONTENT, 81)
     page.text(f"Full-service example with a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} baseline month", top + 14,
               x=MARGIN + 16, width=CONTENT - 32, size=14, bold=True)
@@ -599,7 +570,7 @@ def _limitations(page, results, provenance):
                     f"and {_decimal(recent_jan)} "
                     "across 2023-2025. "
                     "Ontario eased January 2022 indoor dining restrictions at the end of that month. "
-                    "The difference is descriptive and may reflect multiple concurrent factors.",
+                    f"The difference may reflect several factors. {WITHIN_YEAR_CAVEAT}",
                     top) + 17
     full_low = _monthly_omission_note(full, "low", "the full-service monthly index low")
     limited_high = _monthly_omission_note(results["limited_service"], "high",
@@ -608,8 +579,7 @@ def _limitations(page, results, provenance):
                     "Recalculate the medians using the three remaining years. "
                     f"{full_low} {limited_high} Page 4 shows the per-day check.", top) + 17
     top = page.note("Four years and provincial totals",
-                    "The observed range describes the four study years. It gives no calibrated "
-                    "coverage for future sales. Regional conditions, business mix, openings, "
+                    f"{OBSERVED_RANGE_CAVEAT} Regional conditions, business mix, openings, "
                     "closures and prices can change how the aggregate relates to an individual "
                     "restaurant. Calendar days also differ from days open.",
                     top) + 17
@@ -649,45 +619,62 @@ def _brief_note(title, body, *, space_after=10):
     ]
 
 
-def _cash_schedule(february_index):
-    scenario = _scenario_sales(february_index)
+def _cash_amount(amount):
+    return f"{'-' if amount < 0 else ''}${abs(amount):,}"
+
+
+def _cash_schedule(february):
+    median_sales = scenario_sales(february.median)
+    downside_sales = scenario_sales(february.minimum)
     cash_share = Fraction(1, 5)
     card_fee = Fraction(1, 50)
-    february_cash = round(scenario * cash_share)
-    february_card = round(scenario * (1 - cash_share) * (1 - card_fee))
+    sales_cases = (median_sales, downside_sales)
+    february_cash = [round(sales * cash_share) for sales in sales_cases]
+    february_card = [round(sales * (1 - cash_share) * (1 - card_fee)) for sales in sales_cases]
     january_card_sales = 32_000
     january_settlement = round(january_card_sales * (1 - card_fee))
     opening_cash = 12_000
-    payroll = 25_000
-    after_settlement = opening_cash + january_settlement
-    after_payroll = after_settlement - payroll
-
+    movements = (
+        ("Feb 2", "January card settlement (net)", january_settlement, january_settlement),
+        ("Feb 15", "Payroll", -25_000, -25_000),
+        ("Feb 22", "Supplier payment", -15_000, -15_000),
+        ("Feb 28", "February cash collections", *february_cash),
+        ("Mar 1", "Rent", -16_000, -16_000),
+        ("Mar 2", "February card settlement (net)", *february_card),
+    )
+    rows = [
+        ("Date", "Cash movement", "Median change", "Median balance", "Low change", "Low balance"),
+        ("Feb 1", "Opening cash", "", _cash_amount(opening_cash), "", _cash_amount(opening_cash)),
+    ]
+    median_balance = downside_balance = opening_cash
+    downside_balances = [(downside_balance, "Feb 1")]
+    for day, label, median_change, downside_change in movements:
+        median_balance += median_change
+        downside_balance += downside_change
+        downside_balances.append((downside_balance, day))
+        rows.append((day, label,
+                     ("+" if median_change > 0 else "") + _cash_amount(median_change),
+                     _cash_amount(median_balance),
+                     ("+" if downside_change > 0 else "") + _cash_amount(downside_change),
+                     _cash_amount(downside_balance)))
+    low_balance, low_date = min(downside_balances, key=lambda entry: entry[0])
     body = (
-        f"Multiply a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} monthly baseline by the unrounded "
-        f"February index divided by 100 to get about CAD ${scenario:,} in nominal sales. "
-        "Assume 20% cash and 80% card with a 2% card fee and next-month settlement on day 2. "
-        f"Expected collections from February sales are CAD ${february_cash:,} in February "
-        f"and CAD ${february_card:,} on March 2."
+        f"Apply the unrounded February indices to a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} "
+        f"baseline for CAD ${median_sales:,} in nominal sales at the median and "
+        f"CAD ${downside_sales:,} at the observed low. Assume 20% cash and 80% card "
+        "with a 2% card fee and settlement on day 2 of the next month."
     )
     table = Table(
-        [
-            ("Date", "February cash schedule", "Change (CAD)", "Balance (CAD)"),
-            ("Feb 1", "Opening cash", "", f"${opening_cash:,}"),
-            ("Feb 2", "January card settlement (net)", f"+${january_settlement:,}",
-             f"${after_settlement:,}"),
-            ("Feb 15", "Payroll", f"-${payroll:,}", f"${after_payroll:,}"),
-            ("Feb 28", "Cash collections from February sales", f"+${february_cash:,}",
-             f"${after_payroll + february_cash:,}"),
-        ],
-        colWidths=(60, 240, 98, 106),
+        rows,
+        colWidths=(48, 162, 71, 76, 70, 77),
         style=TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(INK)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(WHITE)),
             ("TEXTCOLOR", (0, 1), (-1, -1), colors.HexColor(INK)),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 10),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
             ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor(PANEL), colors.white]),
         ]),
@@ -695,14 +682,16 @@ def _cash_schedule(february_index):
     return [
         *_brief_note("Worked full-service scenario", body, space_after=5),
         _paragraph(
-            f"This schedule assumes CAD ${january_card_sales:,} in January card sales before "
-            "fees and groups February cash collections at month-end. It shows the balance after "
-            "each listed cash movement.",
+            f"The schedule uses CAD ${january_card_sales:,} in gross January card sales "
+            "and totals February cash collections at month-end. All entries are in CAD.",
             size=10, leading=12.5, colour=MUTED,
         ),
         Spacer(1, 5),
         table,
-        Spacer(1, 10),
+        Spacer(1, 4),
+        _paragraph(f"The lowest downside balance is {_cash_amount(low_balance)} on {low_date}.",
+                   size=10, leading=12.5, bold=True),
+        Spacer(1, 8),
     ]
 
 
@@ -720,14 +709,13 @@ def _brief_body(results, provenance):
                         f"High: {_ranked_months(high)} ({_pct_change(high_value)}).")
         content.extend(_brief_note(title, headline))
     limited = results["limited_service"]
-    peak_pair = _peak_pair(limited)
+    lead = monthly_index_lead(limited)
     comparison = ""
-    if peak_pair:
-        pair, gap = peak_pair
-        first, second = map(_month_name, pair)
+    if lead and len(lead.runners) == 1:
+        first, second = map(_month_name, (lead.month, *lead.runners))
         omission = _monthly_omission_note(limited, "high", "the monthly index high")
         comparison = (f" For limited service, {first} led {second} by "
-                      f"{_decimal(gap, 2)} monthly index points. {omission}")
+                      f"{_decimal(lead.gap, 2)} monthly index points. {omission}")
     content.extend([
         _paragraph(
             "First compare each month's sales with its own year's average month. "
@@ -736,7 +724,7 @@ def _brief_body(results, provenance):
         ),
         Spacer(1, 10),
     ])
-    daily_low = [_profile_extrema(results[series].daily_profile).low for series in SERIES]
+    daily_low = [profile_extrema(results[series].daily_profile).low for series in SERIES]
     full_daily, limited_daily = map(_ranked_months, daily_low)
     daily_comparison = (
         f"Lowest median per-calendar-day index for both formats: {full_daily}."
@@ -748,7 +736,7 @@ def _brief_body(results, provenance):
         "Why count the days?",
         f"{daily_comparison} Use your own transactions per day open for staffing.",
     ))
-    content.extend(_cash_schedule(results["full_service"].monthly_profile[2].median))
+    content.extend(_cash_schedule(results["full_service"].monthly_profile[2]))
     content.extend([
         _paragraph(
             "Provincial nominal sales include price changes and cover four past years. "

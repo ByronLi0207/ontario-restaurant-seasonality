@@ -9,7 +9,9 @@ import pytest
 from pypdf import PdfReader
 
 from scripts.check_public_text import findings, public_text
-from scripts.package_report import generation_from_latest, publish_examples, render_report_markdown
+from scripts.package_report import (
+    generation_from_latest, main, publish_examples, render_report_markdown,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +78,13 @@ def test_package_rejects_an_outside_generation(generation, tmp_path):
     pointer.write_text(json.dumps({"generation": "../other"}), encoding="utf-8")
     with pytest.raises(ValueError, match="direct directory within runs"):
         generation_from_latest(tmp_path)
+
+
+def test_package_requires_an_explicit_staging_directory(tmp_path, capsys):
+    with pytest.raises(SystemExit) as error:
+        main([str(tmp_path)])
+    assert error.value.code == 2
+    assert "--examples-dir" in capsys.readouterr().err
 
 
 def test_published_report_and_bundle_match_the_published_examples():

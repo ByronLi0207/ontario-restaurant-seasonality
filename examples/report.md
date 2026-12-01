@@ -28,9 +28,21 @@ Annual nominal sales in current Canadian dollars include changes in prices, busi
 
 ## 3. Monthly seasonality
 
-The solid and dashed lines in the [chart preview](seasonal-profile.png) show monthly median indices. The bands span the observed minimum and maximum in the four years.
+![Monthly median index lines and observed ranges for Ontario full-service and limited-service restaurants, with January 2022 marked for full-service.](seasonal-profile.png)
 
-For limited service, the highest median nominal monthly sales occurred in July. The highest monthly median index occurred in August. It led July by 0.24 index points. The [chart table](chart-data.md#figure-2-monthly-index-medians-and-ranges) lists each month's median and range.
+The solid and dashed lines show monthly median indices. The bands span the observed minimum and maximum in the four years. The [chart table](chart-data.md#figure-2-monthly-index-medians-and-ranges) lists each month's median and range.
+
+For limited service, the highest median nominal monthly sales occurred in July. The highest monthly median index occurred in August. It led July by 0.24 index points.
+
+Limited-service monthly indices for the two leading months. Values are shown to six decimal places.
+
+| Period | July index | August index |
+| --- | --- | --- |
+| 2022 | 109.814457 | 108.625426 |
+| 2023 | 108.310033 | 107.535068 |
+| 2024 | 107.780586 | 108.118891 |
+| 2025 | 107.757265 | 108.449013 |
+| Four-year median | 108.045310 | 108.283952 |
 
 ## 4. Calendar-day sensitivity
 
@@ -68,7 +80,7 @@ Check the pattern against your own sales and days open. Use card settlement date
 
 ## 7. Interpretation and sources
 
-The full-service January 2022 monthly index was 42.0. Its January median was 84.1 across four years and 84.2 when 2022 was omitted. Ontario eased indoor dining restrictions at the end of January 2022. The provincial change may reflect several factors.
+The full-service January 2022 monthly index was 42.0. Its January median was 84.1 across four years and 84.2 when 2022 was omitted. Ontario eased indoor dining restrictions at the end of January 2022. The provincial change may reflect several factors. Annual scaling retains within-year shifts such as the January 2022 drop.
 
 The table recalculates the indices' monthly medians with one year omitted. It retains ties.
 
@@ -79,7 +91,7 @@ The table recalculates the indices' monthly medians with one year omitted. It re
 | 2024 | February | August | January | January | June |
 | 2025 | January | July | January | January | June |
 
-The observed ranges describe the four study years. Prices, regional demand, business mix, opening days and revisions can make a store's sales differ from the provincial benchmark. Use local records and costs when setting an operating budget.
+The observed range describes the four study years. It gives no calibrated coverage for future sales. The calculation uses the complete sales history for each study year. Prices, regional demand, business mix, opening days and revisions can make a store's sales differ from the provincial benchmark. Use local records and costs when setting an operating budget.
 
 - [Statistics Canada table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng)
 - [Statistics Canada survey methodology](https://www23.statcan.gc.ca/imdb/p2SV.pl?Function=getSurvey&Id=1533050)
@@ -87,4 +99,4 @@ The observed ranges describe the four study years. Prices, regional demand, busi
 - [Ontario January 2022 public health measures](https://news.ontario.ca/en/release/1001451/ontario-outlines-steps-to-cautiously-and-gradually-ease-public-health-measures)
 - [Data retrieval details and source hashes](provenance.json)
 
-Adapted from Statistics Canada, Monthly survey of food services and drinking places, Table 21-10-0019-01, January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product.
+Adapted from Statistics Canada, Monthly survey of food services and drinking places (Table 21-10-0019-01), January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product.

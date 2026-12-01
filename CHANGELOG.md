@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Validated workbook operating days against the selected POS year and flagged
+  positive sales entered alongside zero days. Documented and tested the
+  one-dollar differences that rounded worksheet weights can produce. Added
+  a versioned workbook source and spreadsheet recalculation checks to the
+  Ubuntu Python 3.12 job.
+- Reused the report's scenario and ranking calculations across PDF and
+  Markdown. Embedded the seasonality chart in the browser report and added
+  the annual July and August limited-service indices. Extended the brief's
+  cash schedule through card settlement and showed an observed-low case
+  with its minimum cash balance.
+- Made the report staging directory explicit and added a CI comparison of
+  release tables, document text and links, and ZIP contents.
+
 - Added an editable workbook for comparing synthetic store activity with
   provincial monthly shares and reconciling a whole-dollar annual budget.
 - Added a browser-readable report and a reproducible download that keeps
