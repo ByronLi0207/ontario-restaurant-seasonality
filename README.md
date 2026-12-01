@@ -8,16 +8,29 @@ Use the [editable budget worksheet](examples/annual-budget.xlsx) to compare mont
 
 Each band shows the observed minimum and maximum across four years. Per-calendar-day indices count every calendar day, including days when stores may be closed. Use the provincial pattern to choose which months to test against your own sales and operating calendar.
 
-In the release snapshot retrieved on December 1, 2026, February had the lowest median monthly index for both formats (82.8 for full-service and 83.7 for limited-service, where 100 is the same year's average month). Each calendar-month median uses four values, one from each study year. December led the full-service monthly index (113.9). For limited-service, July had the highest median nominal monthly sales in dollars. August had the highest median monthly index (108.3), just 0.24 index points ahead of July. Leaving out 2025 moves the limited-service monthly-index peak to July and the full-service monthly-index low to January.
+<!-- BEGIN RELEASE FINDINGS -->
 
-| Year | Limited-service monthly-index leader in that year | Median monthly-index leader after omitting that year |
-| --- | --- | --- |
-| 2022 | July | August |
-| 2023 | July | August |
-| 2024 | August | August |
-| 2025 | August | July |
+In the release snapshot retrieved on December 1, 2026, each monthly or per-calendar-day median uses one index per study year. An index of 100 represents the same year's average month or day.
 
-January had the lowest median per-calendar-day index for both formats (82.6 for full-service and 86.3 for limited-service, where 100 is the same year's average day). June had the highest median per-calendar-day index for limited service (107.0). Both January lows and the limited-service June high hold when any one year is omitted.
+| Restaurant format | Monthly low | Monthly high | Per-calendar-day low | Per-calendar-day high |
+| --- | --- | --- | --- | --- |
+| Full-service restaurants | February (82.8) | December (113.9) | January (82.6) | December (111.7) |
+| Limited-service eating places | February (83.7) | August (108.3) | January (86.3) | June (107.0) |
+
+For limited service, the highest median nominal monthly sales occurred in July. On the monthly index, August led July by 0.24 points.
+
+The omission columns recalculate the monthly medians without the named year.
+
+| Year | Limited-service monthly leader in that year | Limited-service monthly leader without that year | Full-service monthly low without that year |
+| --- | --- | --- | --- |
+| 2022 | July | August | February |
+| 2023 | July | August | February |
+| 2024 | August | August | February |
+| 2025 | August | July | January |
+
+Both per-calendar-day lows and the limited-service daily high hold when any one year is omitted.
+
+<!-- END RELEASE FINDINGS -->
 
 - [Monthly nominal sales and both indices (CSV)](examples/monthly-sales.csv)
 - [Chart data with monthly and daily medians and ranges (CSV)](examples/seasonal-profile.csv)
@@ -39,13 +52,15 @@ Open the printed `output/runs/<id>/pdf/summary.pdf` path first. The run prints i
 
 ## Allocate a fixed annual sales budget
 
-Open the [editable worksheet](examples/annual-budget.xlsx). Set the whole-dollar annual budget in B4 within the limit shown in G5, select a restaurant format in D4, and enter the POS record year in B6. Replace the synthetic monthly sales and days open in B9:C20. Review the monthly input checks in J9:J20 before comparing sales per open day. The worksheet uses the selected year's month lengths, including leap-year February.
+Open the [editable worksheet](examples/annual-budget.xlsx). Set the whole-dollar annual budget in B4 within the limit shown in G5, select a restaurant format in D4, and enter the POS record year in B6. Replace the synthetic monthly sales and days open in B9:C20. Review the budget and format messages in J4:J5 and the monthly input checks in J9:J20. The worksheet uses the selected year's month lengths, including leap-year February.
+
+With the synthetic inputs and full-service format selected, February accounts for 6.4% of annual store sales (CAD $62,100 of CAD $969,000). Ontario's benchmark assigns February 6.9%, for a store difference of -0.5 percentage points. Use that gap to choose February for a cash stress test with the store's own cost and card settlement dates.
 
 The worksheet normalizes rounded published shares. The CLI allocates from exact fractions. Rounding can move a dollar between months, as in the CAD $893,540 full-service and CAD $2,399,251 limited-service cases. The 12 allocations in each calculation still sum to the selected annual budget.
 
 The [annual budget CSV](examples/annual-budget.csv) is a static export that allocates CAD $960,000 across 12 months for each restaurant format. It displays rounded shares. The command uses exact shares, assigns leftover whole dollars by largest fractional remainder, and breaks exact ties by calendar order. The 12 dollar amounts sum to the chosen annual total for each format.
 
-For full-service February, applying the index to a CAD $80,000 monthly baseline gives a standalone stress case of CAD $66,212. The fixed annual plan allocates CAD $65,995 to February because its share uses the sum of all 12 median indices as the denominator.
+For a standalone full-service February stress case, multiply the CAD $80,000 monthly baseline by the unrounded index divided by 100. Using 82.764750709… gives about CAD $66,211.80, which rounds to CAD $66,212. In the default CAD $960,000 fixed annual plan, February receives CAD $65,995 because its share uses the sum of all 12 median indices as the denominator.
 
 To regenerate the CSV allocations, set a whole-dollar annual amount in the command below. Both PDFs use the illustrative CAD $80,000 monthly baseline.
 

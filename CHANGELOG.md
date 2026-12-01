@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Flagged invalid pasted sales, annual budgets, and restaurant formats in the
+  worksheet. Hid calculations that depend on invalid inputs and tested the
+  workbook in LibreOffice Calc.
+- Checked that the report ZIP contains byte-for-byte copies of its own chart
+  and PDFs alongside the cross-platform content comparison.
+- Generated the README's findings and omission table from a staged report.
+  Added examples that interpret February's store and provincial shares and
+  distinguish the standalone sales stress case from a fixed annual allocation.
+- Added an exploratory 2025 comparison of the seasonal and equal-month shares
+  to the browser report, using 2022 through 2024 to estimate the seasonal shares.
+
 - Validated workbook operating days against the selected POS year and flagged
   positive sales entered alongside zero days. Documented and tested the
   one-dollar differences that rounded worksheet weights can produce. Added

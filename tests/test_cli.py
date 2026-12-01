@@ -2,15 +2,14 @@ import csv
 import json
 import subprocess
 import sys
-from calendar import month_name
-from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
-from statistics import median
 
 from PIL import Image, ImageChops, ImageStat
 from pypdf import PdfReader
+
+from scripts.readme_headlines import render_headlines
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,47 +47,6 @@ def _extrema(rows, series, column):
     low = min(candidates, key=lambda row: float(row[column]))
     high = max(candidates, key=lambda row: float(row[column]))
     return ((low["month"], float(low[column])), (high["month"], float(high[column])))
-
-
-def _check_release_readme(provenance, monthly, profile, rankings):
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    vintage = date.fromisoformat(provenance["retrieved_on"])
-    assert f"retrieved on {month_name[vintage.month]} {vintage.day}, {vintage.year}" in readme
-
-    full_low, full_high = _extrema(profile, "full_service", "monthly_median")
-    limited_low, limited_high = _extrema(profile, "limited_service", "monthly_median")
-    assert f"{month_name[int(full_low[0])]} had the lowest median monthly index" in readme
-    assert f"{full_low[1]:.1f} for full-service and {limited_low[1]:.1f} for limited-service" in readme
-    assert f"{month_name[int(full_high[0])]} led the full-service monthly index ({full_high[1]:.1f})" in readme
-
-    monthly_medians = sorted(
-        (float(row["monthly_median"]), row["month"])
-        for row in profile if row["series"] == "limited_service"
-    )
-    runner_up, winner = monthly_medians[-2:]
-    assert (f"{month_name[int(limited_high[0])]} had the highest median monthly index "
-            f"({limited_high[1]:.1f}), just {winner[0] - runner_up[0]:.2f} index points "
-            f"ahead of {month_name[int(runner_up[1])]}") in readme
-
-    nominal_medians = {
-        month: median(int(row["receipts_cad_thousands"]) for row in monthly
-                      if row["series"] == "limited_service" and row["reference_month"].endswith("-" + month))
-        for month in (row["month"] for row in profile if row["series"] == "limited_service")
-    }
-    nominal_leader = max(nominal_medians, key=nominal_medians.get)
-    assert f"{month_name[int(nominal_leader)]} had the highest median nominal monthly sales" in readme
-    full_daily, _ = _extrema(profile, "full_service", "daily_median")
-    limited_daily, daily_high = _extrema(profile, "limited_service", "daily_median")
-    assert f"{full_daily[1]:.1f} for full-service and {limited_daily[1]:.1f} for limited-service" in readme
-    assert (f"{month_name[int(daily_high[0])]} had the highest median per-calendar-day "
-            f"index for limited service ({daily_high[1]:.1f})") in readme
-
-    for year in ("2022", "2023", "2024", "2025"):
-        annual = rankings["limited_service", "monthly", "single_year", year]["highest_months"]
-        omitted = rankings["limited_service", "monthly", "omit_year", year]["highest_months"]
-        leaders = [" / ".join(month_name[int(month)] for month in entry.split("|"))
-                   for entry in (annual, omitted)]
-        assert f"| {year} | {leaders[0]} | {leaders[1]} |" in readme
 
 
 def test_snapshot_command_builds_reader_deliverables(tmp_path):
@@ -191,7 +149,7 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
         for row in rankings
         if row["basis"] == "daily" and row["comparison"] == "omit_year"
     )
-    _check_release_readme(provenance, monthly, profile, by_group)
+    assert render_headlines(generation) in (ROOT / "README.md").read_text(encoding="utf-8")
 
     budget = _read_csv(generation / "annual-budget.csv")
     assert budget == _read_csv(EXAMPLES / "annual-budget.csv")
