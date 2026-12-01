@@ -1,16 +1,19 @@
-"""Verify or refresh the benchmark inputs in the existing budget workbook."""
+"""Verify, refresh, or rebuild the editable budget workbook."""
 
 import argparse
 import csv
 import json
 from decimal import Decimal
 from pathlib import Path
+from shutil import which
+import subprocess
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+TEMPLATE = Path(__file__).resolve().with_name("annual-budget.fods")
 NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 BOOK = "xl/workbook.xml"
 MODEL = "xl/worksheets/sheet1.xml"
@@ -128,15 +131,60 @@ def refresh_workbook(target, expected):
     return True
 
 
+def find_libreoffice():
+    executable = which("libreoffice") or which("soffice")
+    mac_executable = Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
+    if executable is None and mac_executable.is_file():
+        executable = str(mac_executable)
+    return executable
+
+
+def _convert_to_xlsx(executable, profile, source, directory):
+    directory.mkdir()
+    conversion = subprocess.run([
+        executable, f"-env:UserInstallation={profile.as_uri()}",
+        "--headless", "--convert-to", "xlsx", "--outdir", str(directory), str(source),
+    ], capture_output=True, text=True, timeout=60)
+    result = directory / source.with_suffix(".xlsx").name
+    if conversion.returncode or not result.is_file():
+        raise ValueError(f"LibreOffice could not export {source.name}: {conversion.stderr.strip()}")
+    return result
+
+
+def rebuild_workbook(target, expected):
+    """Build a standalone XLSX from the flat OpenDocument source and benchmark exports."""
+    executable = find_libreoffice()
+    if executable is None:
+        raise ValueError("--rebuild requires LibreOffice Calc (libreoffice or soffice).")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent.resolve()) as directory:
+        staging = Path(directory)
+        profile = staging / "office-profile"
+        candidate = _convert_to_xlsx(executable, profile, TEMPLATE, staging / "initial")
+        if refresh_workbook(candidate, expected):
+            candidate = _convert_to_xlsx(executable, profile, candidate, staging / "recalculated")
+        check_workbook(candidate, expected)
+        candidate.replace(target)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, default=EXAMPLES, help="generation or examples directory")
     parser.add_argument("--workbook", type=Path, default=EXAMPLES / "annual-budget.xlsx")
-    parser.add_argument("--refresh", action="store_true", help="update benchmark cells in place")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--refresh", action="store_true", help="update benchmark cells in place")
+    action.add_argument("--rebuild", action="store_true", help="build a new workbook with LibreOffice Calc")
     args = parser.parse_args()
-    expected = benchmark_cells(args.source_dir)
-    changed = args.refresh and refresh_workbook(args.workbook, expected)
-    check_workbook(args.workbook, expected)
+    try:
+        expected = benchmark_cells(args.source_dir)
+        if args.rebuild:
+            rebuild_workbook(args.workbook, expected)
+            print(f"Rebuilt {args.workbook} from the source layout and exported profile.")
+            return
+        changed = args.refresh and refresh_workbook(args.workbook, expected)
+        check_workbook(args.workbook, expected)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        parser.exit(1, f"{error}\n")
     if changed:
         print("Updated the benchmark. Open and save in a spreadsheet app to refresh formula values.")
     else:
