@@ -15,6 +15,7 @@ from pypdf.errors import PyPdfError
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 BUNDLE = "report-bundle.zip"
+BUNDLED_ASSETS = ("seasonal-profile.png", "ontario-restaurant-seasonality.pdf", "summary.pdf")
 RELEASE_FILES = (
     "annual-budget.csv", "chart-data.html", "chart-data.md", "monthly-sales.csv",
     "ontario-restaurant-seasonality.pdf", "provenance.json", "report.md",
@@ -66,12 +67,26 @@ def bundle_differences(staged_path, example_path):
         if sorted(staged.namelist()) != sorted(example.namelist()):
             yield f"{BUNDLE} has different member names"
             return
-        # The CLI tests compare the rebuilt chart with a raster tolerance. Here
-        # only the chart's presence in the bundle is part of the comparison.
         for name in (*RELEASE_FILES, "normalized-sales.csv"):
             difference = compare(name, staged.read, example.read)
             if difference:
                 yield f"{BUNDLE}/{difference}"
+
+        # Each bundle must contain its own release's assets byte for byte.
+        # Across releases, PDFs use the semantic comparison and CLI tests use
+        # a raster tolerance for the chart.
+        for path, archive, label in (
+            (staged_path, staged, "staged release"),
+            (example_path, example, "committed examples"),
+        ):
+            for name in BUNDLED_ASSETS:
+                try:
+                    matches = archive.read(name) == path.with_name(name).read_bytes()
+                except READ_ERRORS:
+                    yield f"{BUNDLE}/{name} or its standalone file could not be read in the {label}"
+                    continue
+                if not matches:
+                    yield f"{BUNDLE}/{name} differs from its standalone file in the {label}"
 
 
 def release_differences(staged, examples):

@@ -1,11 +1,14 @@
 import json
 import subprocess
 import sys
+from io import BytesIO
 from pathlib import Path
 from shutil import copytree
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from pypdf import PdfWriter
 from pypdf.generic import NameObject, TextStringObject
 
@@ -13,6 +16,8 @@ from pypdf.generic import NameObject, TextStringObject
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 SUMMARY = "summary.pdf"
+REPORT = "ontario-restaurant-seasonality.pdf"
+CHART = "seasonal-profile.png"
 BUNDLE = "report-bundle.zip"
 
 
@@ -21,10 +26,12 @@ def staged(tmp_path):
     return copytree(EXAMPLES, tmp_path / "staged")
 
 
-def check(staged):
+def check(staged, examples=None):
+    command = [sys.executable, "scripts/check_release.py", str(staged)]
+    if examples is not None:
+        command.extend(["--examples-dir", str(examples)])
     return subprocess.run(
-        [sys.executable, "scripts/check_release.py", str(staged)],
-        cwd=ROOT, capture_output=True, text=True,
+        command, cwd=ROOT, capture_output=True, text=True,
     )
 
 
@@ -43,6 +50,12 @@ def test_accepts_platform_newlines_and_rendering_metadata(staged):
         changed[name] = content.encode("utf-8-sig")
     provenance = json.loads((staged / "provenance.json").read_text(encoding="utf-8"))
     changed["provenance.json"] = json.dumps(provenance, indent=4, sort_keys=True).encode("utf-8")
+    png_metadata = PngInfo()
+    png_metadata.add_text("Description", "Chart from a different build")
+    png = BytesIO()
+    with Image.open(staged / CHART) as chart:
+        chart.save(png, format="PNG", pnginfo=png_metadata)
+    changed[CHART] = png.getvalue()
     for name, content in changed.items():
         (staged / name).write_bytes(content)
     writer = PdfWriter(clone_from=staged / SUMMARY)
@@ -75,11 +88,12 @@ def test_detects_pdf_link_drift(staged):
     annotation = writer.pages[0]["/Annots"][0].get_object()
     annotation["/A"][NameObject("/URI")] = TextStringObject("https://example.com/updated-source")
     writer.write(staged / SUMMARY)
+    rewrite_bundle(staged / BUNDLE, {SUMMARY: (staged / SUMMARY).read_bytes()})
 
     result = check(staged)
 
     assert result.returncode == 1
-    assert SUMMARY in result.stderr
+    assert f"{SUMMARY} differs from the committed example" in result.stderr.splitlines()
 
 
 @pytest.mark.parametrize("change", ["text", "page count"])
@@ -95,11 +109,12 @@ def test_detects_pdf_page_drift(staged, change):
     else:
         writer.add_blank_page()
     writer.write(staged / SUMMARY)
+    rewrite_bundle(staged / BUNDLE, {SUMMARY: (staged / SUMMARY).read_bytes()})
 
     result = check(staged)
 
     assert result.returncode == 1
-    assert SUMMARY in result.stderr
+    assert f"{SUMMARY} differs from the committed example" in result.stderr.splitlines()
 
 
 def test_detects_bundle_member_drift(staged):
@@ -109,6 +124,29 @@ def test_detects_bundle_member_drift(staged):
 
     assert result.returncode == 1
     assert f"{BUNDLE}/normalized-sales.csv" in result.stderr
+
+
+@pytest.mark.parametrize("name", [CHART, REPORT, SUMMARY])
+@pytest.mark.parametrize("side", ["staged release", "committed examples"])
+def test_detects_bundle_asset_drift(staged, tmp_path, name, side):
+    examples = copytree(EXAMPLES, tmp_path / "examples")
+    altered = staged if side == "staged release" else examples
+    loose_asset = altered / name
+    replacement = BytesIO()
+    if name == CHART:
+        with Image.open(loose_asset) as chart:
+            chart.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(replacement, format="PNG")
+    else:
+        writer = PdfWriter(clone_from=loose_asset)
+        writer.add_metadata({"/CreationDate": "D:20000101000000Z"})
+        writer.write(replacement)
+    assert replacement.getvalue() != loose_asset.read_bytes()
+    rewrite_bundle(altered / BUNDLE, {name: replacement.getvalue()})
+
+    result = check(staged, examples)
+
+    assert result.returncode == 1
+    assert f"{BUNDLE}/{name} differs from its standalone file in the {side}" in result.stderr
 
 
 def test_reports_missing_artifact(staged):
