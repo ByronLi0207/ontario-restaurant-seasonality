@@ -5,6 +5,7 @@ import subprocess
 import sys
 from datetime import date
 from hashlib import sha256
+from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError
 from zipfile import ZipFile
@@ -13,6 +14,7 @@ import pytest
 
 from data_report.analysis import PERIODS, SERIES
 from data_report import data
+from data_report.__main__ import main
 
 
 def make_row(year, month, series):
@@ -46,9 +48,13 @@ def make_archive(rows, entry="21100019.csv"):
     writer = csv.DictWriter(content, fieldnames=rows[0])
     writer.writeheader()
     writer.writerows(rows)
+    return archive_csv(content.getvalue(), entry)
+
+
+def archive_csv(content, entry="21100019.csv"):
     payload = io.BytesIO()
     with ZipFile(payload, "w") as archive:
-        archive.writestr(entry, content.getvalue().encode("utf-8-sig"))
+        archive.writestr(entry, content.encode("utf-8-sig"))
     return payload.getvalue()
 
 
@@ -70,6 +76,103 @@ def test_download_error_recommends_release_snapshot(monkeypatch):
     monkeypatch.setattr(data, "urlopen", fail)
     with pytest.raises(ValueError, match="HTTP 503.*--snapshot"):
         data.download_archive()
+
+
+@pytest.mark.parametrize("raises_on_read", [False, True])
+def test_incomplete_download_recommends_release_snapshot(monkeypatch, raises_on_read):
+    class Response(io.BytesIO):
+        length = 100
+
+        def read(self, size):
+            if raises_on_read:
+                raise IncompleteRead(b"short", self.length - 5)
+            return super().read(size)
+
+    monkeypatch.setattr(data, "urlopen", lambda request, timeout: Response(b"short"))
+    with pytest.raises(ValueError, match="incomplete.*--snapshot"):
+        data.download_archive()
+
+
+def test_incomplete_download_exits_cleanly(monkeypatch, tmp_path, capsys):
+    class Response(io.BytesIO):
+        def read(self, size):
+            raise IncompleteRead(b"short", 95)
+
+    monkeypatch.setattr(data, "urlopen", lambda request, timeout: Response())
+    assert main(["--output-dir", str(tmp_path)]) == 1
+    assert "--snapshot" in capsys.readouterr().err
+    assert not (tmp_path / "latest.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda header, row: (header + ["VALUE"], row + ["999"]), "duplicate column"),
+        (lambda header, row: (header, row + ["extra"]), "expected 13 columns"),
+        (lambda header, row: (header, row[:-1]), "expected 13 columns"),
+    ],
+    ids=("duplicate-value", "wide-row", "short-row"),
+)
+def test_rejects_malformed_source_shape(rows, change, message):
+    header, row = change(list(rows[0]), list(rows[0].values()))
+    text = io.StringIO(newline="")
+    csv.writer(text).writerows([header, row])
+    with pytest.raises(ValueError, match=message):
+        data.dataset_from_archive(archive_csv(text.getvalue()), date(2026, 12, 1))
+
+
+def test_publication_symbols_affect_normalized_digest(rows, tmp_path):
+    original = data.dataset_from_archive(make_archive(rows), date(2026, 12, 1))
+    rows[0]["SYMBOL"] = "p"
+    rows[1]["SYMBOL"] = "r"
+    flagged = data.dataset_from_archive(make_archive(rows), date(2026, 12, 1))
+    assert flagged.sales == original.sales
+    assert flagged.quality == original.quality
+    assert original.provenance["publication_symbol_counts"] == {}
+    assert flagged.provenance["publication_symbol_counts"] == {"p": 1, "r": 1}
+    assert flagged.publication_symbols["full_service", (2022, 1)] == "p"
+    assert flagged.publication_symbols["limited_service", (2022, 1)] == "r"
+    assert flagged.provenance["snapshot_sha256"] != original.provenance["snapshot_sha256"]
+    assert flagged.normalized_csv.splitlines()[0].endswith(b",publication_symbol")
+    assert flagged.normalized_csv.splitlines()[1].endswith(b",B,p")
+
+    (tmp_path / data.SNAPSHOT_NAME).write_bytes(flagged.normalized_csv)
+    (tmp_path / "snapshot.json").write_text(json.dumps(flagged.provenance), encoding="utf-8")
+    frozen = data.load_snapshot(tmp_path)
+    assert frozen.publication_symbols == flagged.publication_symbols
+
+
+def test_legacy_snapshot_retains_original_hash_without_inferred_symbols(rows, tmp_path):
+    current = data.dataset_from_archive(make_archive(rows), date(2026, 12, 1))
+    stripped = []
+    for line in current.normalized_csv.splitlines():
+        stripped.append(line.rsplit(b",", 1)[0])
+    legacy = b"\n".join(stripped) + b"\n"
+    provenance = dict(current.provenance, snapshot_sha256=sha256(legacy).hexdigest())
+    provenance.pop("publication_symbol_counts")
+    (tmp_path / data.SNAPSHOT_NAME).write_bytes(legacy)
+    (tmp_path / "snapshot.json").write_text(json.dumps(provenance), encoding="utf-8")
+    loaded = data.load_snapshot(tmp_path)
+    assert loaded.normalized_csv == legacy
+    assert loaded.provenance["snapshot_sha256"] == provenance["snapshot_sha256"]
+    assert loaded.provenance["publication_symbol_counts"] is None
+    assert set(loaded.publication_symbols.values()) == {None}
+
+
+@pytest.mark.parametrize(
+    ("row_number", "addition", "message"),
+    [(0, b",quality", "duplicate column"), (1, b",extra", "expected 5 columns")],
+)
+def test_bad_snapshot_shape_fails_even_if_digest_matches(rows, tmp_path, row_number, addition, message):
+    live = data.dataset_from_archive(make_archive(rows), date(2026, 12, 1))
+    lines = live.normalized_csv.splitlines()
+    lines[row_number] += addition
+    malformed = b"\n".join(lines) + b"\n"
+    metadata = dict(live.provenance, snapshot_sha256=sha256(malformed).hexdigest())
+    (tmp_path / data.SNAPSHOT_NAME).write_bytes(malformed)
+    (tmp_path / "snapshot.json").write_text(json.dumps(metadata), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        data.load_snapshot(tmp_path)
 
 
 def test_reads_only_target_unadjusted_receipts(rows):
@@ -136,6 +239,8 @@ def test_snapshot_verification_and_roundtrip(rows, tmp_path):
 
 
 def test_default_command_processes_downloaded_zip(rows, tmp_path):
+    rows[0]["SYMBOL"] = "p"
+    rows[1]["SYMBOL"] = "r"
     archive = make_archive(rows)
     source = tmp_path / "source.zip"
     source.write_bytes(archive)
@@ -165,8 +270,13 @@ def test_default_command_processes_downloaded_zip(rows, tmp_path):
     assert provenance["source"] == "live download"
     assert provenance["source_zip_sha256"] == sha256(archive).hexdigest()
     assert provenance["quality_counts"] == {"B": 96}
+    assert provenance["publication_symbol_counts"] == {"p": 1, "r": 1}
+    normalized = (generation / "normalized-sales.csv").read_bytes()
+    assert sha256(normalized).hexdigest() == provenance["snapshot_sha256"]
+    assert normalized == data.dataset_from_archive(archive, date(2026, 12, 1)).normalized_csv
     with (generation / "monthly-sales.csv").open(newline="", encoding="utf-8") as stream:
         monthly = list(csv.DictReader(stream))
     assert len(monthly) == 96
     assert monthly[0]["receipts_cad_thousands"] == "1001"
+    assert [row["publication_symbol"] for row in monthly[:3]] == ["p", "r", ""]
     assert (generation / "pdf/ontario-restaurant-seasonality.pdf").stat().st_size > 0

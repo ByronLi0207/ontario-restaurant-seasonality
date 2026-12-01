@@ -13,7 +13,7 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph
 
@@ -83,7 +83,12 @@ class Page:
         self.pdf.setFillColor(colors.HexColor(colour))
         self.pdf.rect(x, HEIGHT - top - height, width, height, stroke=0, fill=1)
 
+    def bookmark(self, title):
+        self.pdf.bookmarkPage(title)
+        self.pdf.addOutlineEntry(title, title)
+
     def header(self, section, title, deck):
+        self.bookmark(section)
         self.text(section.upper(), 43, size=9, bold=True, colour=BLUE)
         self.bar(63)
         bottom = self.text(title, 79, size=29, leading=32, bold=True)
@@ -105,8 +110,11 @@ class Page:
                            width=CONTENT, height=height)
 
     def table(self, headers, rows, widths, top):
-        row_height = 24
         for index, row in enumerate((headers, *rows)):
+            font = "Helvetica-Bold" if index == 0 else "Helvetica"
+            lines = max(len(simpleSplit(str(value), font, 9.5, width - 16))
+                        for value, width in zip(row, widths))
+            row_height = 12 * (lines + 1)
             if index == 0:
                 self.box(MARGIN, top, sum(widths), row_height, colour=INK)
             elif index % 2:
@@ -198,7 +206,7 @@ def _sales_image(results):
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
     ax.set_xlim(dates[0], dates[-1])
     ax.set_ylim(bottom=0)
-    fig.text(0.078, 0.938, "Monthly sales (CAD billions)", fontsize=10, color=MUTED)
+    fig.text(0.078, 0.938, "Monthly nominal sales (CAD billions)", fontsize=10, color=MUTED)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), frameon=False,
               ncols=2, fontsize=10, labelcolor=INK, handlelength=3)
     image = BytesIO()
@@ -239,20 +247,24 @@ def _profile_extrema(profile):
     return month_extrema({month: summary.median for month, summary in profile.items()})
 
 
-def _extremes(profile):
-    extrema = _profile_extrema(profile)
-    return extrema.low[0], extrema.high[0]
-
-
 def _ranked_months(months):
-    if len(months) > 2:
-        return f"a {len(months)}-month tie"
-    return " and ".join(_month_name(month) for month in months)
+    if len(months) == len(MONTHS):
+        return "All months"
+    if len(months) <= 2:
+        return " and ".join(_month_name(month) for month in months)
+    return ", ".join(MONTH_ABBR[month - 1] for month in months)
 
 
 def _peak_pair(result):
     medians = {month: cell.median for month, cell in result.monthly_profile.items()}
-    first, second = sorted(MONTHS, key=medians.get, reverse=True)[:2]
+    leaders = month_extrema(medians).high
+    if len(leaders) > 1:
+        return None
+    first = leaders[0]
+    runners = month_extrema({month: value for month, value in medians.items() if month != first}).high
+    if len(runners) > 1:
+        return None
+    second = runners[0]
     return (first, second), medians[first] - medians[second]
 
 
@@ -284,11 +296,12 @@ def _pct_change(index):
 
 def _profile_labels(results, series):
     profile = results[series].monthly_profile
-    low, high = _extremes(profile)
-    return low, high, profile[low].median, profile[high].median
+    extrema = _profile_extrema(profile)
+    return extrema.low, extrema.high, profile[extrema.low[0]].median, profile[extrema.high[0]].median
 
 
 def _cover(page, results):
+    page.bookmark("Overview")
     page.text("SALES PLANNING BRIEF  /  ONTARIO", 48, size=10, bold=True, colour=BLUE)
     page.bar(68)
     page.box(MARGIN, 84, CONTENT, 203, colour=INK)
@@ -313,8 +326,10 @@ def _cover(page, results):
                   size=9, bold=True, colour=SERIES_COLOURS[series])
         page.text(f"{high_value - low_value:.1f} points", 443, x=x + 14,
                   width=card_width - 28, size=24, bold=True)
-        page.text(f"Gap between {_month_name(low)} and {_month_name(high)}, the lowest "
-                  "and highest median months.",
+        label = ("All 12 months share the same monthly index."
+                 if low == high else
+                 f"Lowest: {_ranked_months(low)}<br/>Highest: {_ranked_months(high)}")
+        page.text(label,
                   482, x=x + 14, width=card_width - 28, size=10, colour=MUTED)
 
     top = page.note("How to use this report",
@@ -323,22 +338,22 @@ def _cover(page, results):
                     "example. Pages 6-7 document the methods and limitations.",
                     561)
     page.text("Categories include full-service restaurants and limited-service eating places. "
-              "All amounts are current Canadian dollars.",
+              "Sales are nominal, in current Canadian dollars.",
               top + 14, size=10, colour=MUTED)
     page.footer(1, 7)
 
 
 def _sales_page(page, results):
     top = page.header("Market context", "How large are the two markets?",
-                      "Unadjusted monthly receipts show the dollars that flow through the two "
-                      "Ontario restaurant categories, before accounting for differences in year size.")
+                      "Unadjusted nominal sales describe the size of the two Ontario restaurant "
+                      "categories in current Canadian dollars.")
     page.plot(_sales_image(results), top, height=201)
     top += 212
-    page.text("Figure 1. Monthly receipts for each category, in current Canadian dollars.",
+    page.text("Figure 1. The table below gives annual totals for the two nominal sales series.",
               top, size=10, colour=MUTED)
 
     top += 34
-    page.text("Annual receipts", top, size=15, bold=True)
+    page.text("Annual nominal sales", top, size=15, bold=True)
     rows = [(year,
              f"${results['full_service'].annual_totals[year] / 1_000_000:.2f}B",
              f"${results['limited_service'].annual_totals[year] / 1_000_000:.2f}B")
@@ -347,8 +362,8 @@ def _sales_page(page, results):
     page.note("Why compare within each year?",
               "A month in a larger sales year can outrank a month that did well relative "
               "to its own year. Referencing each year's monthly average puts seasonal "
-              "timing on a common scale. The annual figures describe receipts in dollar "
-              "terms and include changes in prices as well as sales activity.",
+              "timing on a common scale. The annual figures include changes in prices as well "
+              "as sales activity. Monthly data are available in the accompanying monthly-sales.csv.",
               top + 24)
     page.footer(2, 7)
 
@@ -359,46 +374,57 @@ def _season_page(page, results, preview_path):
                       "represents sales 10% above that average.")
     page.plot(preview_path, top - 13, height=261)
     top += 263
-    page.text("Figure 2. Each band runs from the lowest to the highest of four annual observations.",
+    page.text("Figure 2. Each band shows four-year bounds. See seasonal-profile.csv for every month.",
               top, size=10, colour=MUTED)
     rows = []
     for series in SERIES:
         low, high, low_value, high_value = _profile_labels(results, series)
         profile = results[series].monthly_profile
-        for label, month, value in (("Low", low, low_value), ("High", high, high_value)):
-            cell = profile[month]
-            rows.append((LABELS[series], f"{label}: {_month_name(month)}", f"{value:.1f}",
-                         f"{cell.minimum:.1f} to {cell.maximum:.1f}"))
+        for label, months, value in (("Low", low, low_value), ("High", high, high_value)):
+            bounds = {(profile[month].minimum, profile[month].maximum) for month in months}
+            if len(bounds) == 1:
+                minimum, maximum = bounds.pop()
+                observed_range = f"{minimum:.1f} to {maximum:.1f}"
+            else:
+                observed_range = "Varies by month"
+            rows.append((LABELS[series], f"{label}: {_ranked_months(months)}", f"{value:.1f}",
+                         observed_range))
     top = page.table(("Category", "Extreme month", "Median", "Observed range"),
                      rows, (128, 142, 87, 147), top + 25)
     limited = results["limited_service"]
-    pair, gap = _peak_pair(limited)
-    first, second = map(_month_name, pair)
-    first_count, second_count = _annual_peak_counts(limited, pair)
-    page.note("Compare the two highest limited-service months",
-              f"{first} and {second} were {gap:.2f} index points apart. {first} ranked first "
-              f"or tied for first in {first_count} of four years, and {second} in {second_count}. "
-              "Page 7 shows what happens when each year is omitted.", top + 25)
+    peak_pair = _peak_pair(limited)
+    if peak_pair:
+        pair, gap = peak_pair
+        first, second = map(_month_name, pair)
+        first_count, second_count = _annual_peak_counts(limited, pair)
+        comparison = (f"{first} and {second} were {gap:.2f} index points apart. "
+                      f"{first} ranked first or tied for first in {first_count} of four years, "
+                      f"and {second} in {second_count}.")
+    else:
+        comparison = "At least two months share one of the two highest rankings."
+    page.note("Compare the highest limited-service months",
+              f"{comparison} Page 7 shows what happens when each year is omitted.", top + 20)
     page.footer(3, 7)
 
 
 def _day_page(page, results):
     top = page.header("Calendar sensitivity", "What changes on a per-day basis?",
-                      "Monthly totals matter for cash receipts. Sales per calendar day put "
-                      "months of different lengths on a comparable footing.")
+                      "Monthly totals are the starting point for a sales budget. Sales per "
+                      "calendar day put months of different lengths on a comparable footing.")
     page.plot(_daily_image(results), top, height=188)
     top += 197
-    page.text("Figure 3. Medians of four yearly indices using the two denominators.",
+    page.text("Figure 3. The table compares key months. See seasonal-profile.csv for all 12.",
               top, size=10, colour=MUTED)
 
-    rows = [(LABELS[series], _month_name(month),
-             f"{results[series].monthly_profile[month].median:.1f}",
-             f"{results[series].daily_profile[month].median:.1f}")
-            for series in SERIES for month in (2, 12)]
-    top = page.table(("Category", "Month", "Monthly", "Per calendar day"), rows,
-                     (131, 102, 102, 169), top + 28)
+    rows = [(_month_name(month), *(
+        f"{profile[month].median:.1f}"
+        for series in SERIES
+        for profile in (results[series].monthly_profile, results[series].daily_profile)
+    )) for month in (1, 2, 12)]
+    top = page.table(("Month", "Full monthly", "Full per day", "Limited monthly",
+                      "Limited per day"), rows, (100, 101, 101, 101, 101), top + 28)
     top = page.note("February is the shorter-month check",
-                    "A shorter calendar month has fewer days to earn revenue. For that reason, "
+                    "A shorter calendar month has fewer days to record sales. For that reason, "
                     "the February reading rises when measured per day. December provides a "
                     "31-day comparison. The daily measure still combines all weekdays, "
                     "weekends, holidays and actual closures.",
@@ -406,9 +432,9 @@ def _day_page(page, results):
     troughs = [_profile_extrema(results[series].daily_profile).low for series in SERIES]
     months = [_ranked_months(trough) for trough in troughs]
     daily_lows = (
-        f"The lowest median per-day result in both categories was {months[0]}."
+        f"Lowest median sales per calendar day for both categories: {months[0]}."
         if troughs[0] == troughs[1]
-        else f"The lowest median months per day are {months[0]} for full-service "
+        else f"Lowest median sales per calendar day: {months[0]} for full-service "
              f"and {months[1]} for limited-service."
     )
     both_hold = all(
@@ -419,8 +445,8 @@ def _day_page(page, results):
     stability = ("Both rankings held when any one year was omitted."
                  if both_hold else "A lowest-month ranking changed in at least one omission.")
     page.note("Pick the unit that fits the decision",
-              f"{daily_lows} {stability} Use monthly receipts for cash plans and your own "
-              "opening days, traffic and capacity for staffing.",
+              f"{daily_lows} {stability} Use monthly sales for sales budgets and your "
+              "own opening days, traffic and capacity for staffing.",
               top + 21)
     page.footer(4, 7)
 
@@ -430,10 +456,11 @@ def _playbook(page, results):
                       "Start with current store data for the dollar baseline, then use a "
                       "matching provincial category to choose scenarios worth discussing.")
     profile = results["full_service"].monthly_profile
-    low, high = _extremes(profile)
+    extrema = _profile_extrema(profile)
+    low, high = extrema.low[0], extrema.high[0]
     baseline = 80_000
     rows = []
-    for month in (low, high):
+    for month in ((low,) if low == high else (low, high)):
         cell = profile[month]
         rows.append((_month_name(month), f"{cell.median:.1f}",
                      f"${baseline * cell.median / 100:,.0f}",
@@ -475,7 +502,7 @@ def _methods(page, provenance):
          "limited-service eating places, January 2022 through December 2025. "
          "Special food services and drinking places fall outside the two series."),
         ("2. Input checks", "Require one positive, published sales value for every category "
-         "and month. Values originate in thousands of current Canadian dollars. "
+         "and month. Values are nominal sales in thousands of current Canadian dollars. "
          "The example uses the published values directly, without imputing missing months."),
         ("3. Monthly index", "Divide a month's sales by the sum of its category's 12 monthly "
          "sales in that year divided by 12. Multiply by 100. An index of 90 corresponds "
@@ -485,7 +512,7 @@ def _methods(page, provenance):
          "The calculation uses 366 days in 2024 and 365 in the other three years."),
         ("5. Four-year profile", "For each calendar month and category, compute the median "
          "of the four yearly index values. Take the minimum and maximum as the observed "
-         "range. Calculations use unrounded values. If extremes tie, worked examples use the first "
+         "range. Calculations use unrounded values. If extrema tie, worked examples use the first "
          "tied month in calendar order."),
     )
     for title, body in steps:
@@ -570,7 +597,7 @@ def _write_summary(results, destination):
     top = page.text("A benchmark for independent restaurant operators | 2022-2025",
                     top + 8, size=13, colour=MUTED) + 24
     page.box(MARGIN, top, CONTENT, 88, colour=INK)
-    page.text("Build the cash plan around your own sales history.", top + 13,
+    page.text("Use your own sales to start the budget.", top + 13,
               x=MARGIN + 17, width=CONTENT - 34, size=15, bold=True, colour=WHITE)
     page.text("Use the provincial pattern to pick slower and busier months to test "
               "before you set hiring, hours or inventory commitments.",
@@ -581,35 +608,43 @@ def _write_summary(results, destination):
         low, high, low_value, high_value = _profile_labels(results, series)
         title = {"full_service": "Full-service restaurants",
                  "limited_service": "Limited-service eating places"}[series]
-        top = page.note(title,
-                        f"The typical {_month_name(low)} was {_pct_change(low_value)} its year's "
-                        f"average month. The typical {_month_name(high)} was {_pct_change(high_value)}.",
-                        top) + 15
-    pair, gap = _peak_pair(results["limited_service"])
-    first, second = map(_month_name, pair)
+        if low == high:
+            headline = ("All 12 months were at the yearly monthly average."
+                        if low_value == 100 else
+                        f"All 12 months shared a median index of {low_value:.2f}.")
+        else:
+            headline = (f"The low was {_pct_change(low_value)} the same year's average "
+                        f"({_ranked_months(low)}). The high was {_pct_change(high_value)} "
+                        f"({_ranked_months(high)}).")
+        top = page.note(title, headline, top) + 15
+    peak_pair = _peak_pair(results["limited_service"])
+    comparison = ""
+    if peak_pair:
+        pair, gap = peak_pair
+        first, second = map(_month_name, pair)
+        comparison = f" For limited service, {first} and {second} were {gap:.2f} points apart."
     top = page.text("A typical value is the average of the middle two results from four years. "
-                    f"For limited service, {first} and {second} were {gap:.2f} points apart "
-                    "on an index where 100 is an average month.",
+                    f"On the index, 100 is an average month.{comparison}",
                     top - 3, size=10.5, colour=MUTED) + 17
-    daily_low = [_month_name(_extremes(results[series].daily_profile)[0]) for series in SERIES]
+    daily_low = [_profile_extrema(results[series].daily_profile).low for series in SERIES]
+    full_daily, limited_daily = map(_ranked_months, daily_low)
     daily_comparison = (
-        f"{daily_low[0]} was weakest for both formats when comparing sales per calendar day."
+        f"Lowest median sales per calendar day for both formats: {full_daily}."
         if daily_low[0] == daily_low[1]
-        else f"Sales per calendar day were weakest in {daily_low[0]} for full-service "
-             f"and {daily_low[1]} for limited-service."
+        else f"Lowest median sales per calendar day: {full_daily} for full-service "
+             f"and {limited_daily} for limited-service."
     )
     top = page.note("Why count the days?",
-                    f"{daily_comparison} Use monthly receipts for the cash budget and your "
-                    "own transactions per day open for staffing.",
+                    f"{daily_comparison} Use your own transactions per day open for staffing.",
                     top) + 16
     top = page.note("One step to take",
-                    "Pick a recent low month for your store. Compare expected cash receipts with "
-                    "payroll and supplier bills. Then check that any proposed staffing change "
-                    "reflects your opening schedule and real transaction counts.",
+                    "Pick a low sales scenario for your store. Estimate when cash will arrive "
+                    "using your collection and card settlement timing. Compare those inflows "
+                    "with the due dates for payroll and supplier bills.",
                     top) + 16
-    top = page.text("The figures combine different restaurants across Ontario and include price "
-                    "changes. They describe four past years. Your neighbourhood and store "
-                    "may follow a different calendar.", top, size=10.5, colour=MUTED)
+    top = page.text("These nominal sales figures combine different restaurants across Ontario "
+                    "and include price changes. They describe four past years. Your neighbourhood "
+                    "and store may follow a different calendar.", top, size=10.5, colour=MUTED)
     attribution = f'<link href="{TABLE_URL}" color="{BLUE}">{ATTRIBUTION}</link>'
     page.text(attribution, top + 13, size=9, colour=MUTED)
     page.footer(1, 1)

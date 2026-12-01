@@ -10,7 +10,7 @@ from shutil import rmtree
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from .analysis import MONTHS, PERIODS, SERIES, analyze
+from .analysis import MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema
 from .data import load_live, load_snapshot
 
 
@@ -19,24 +19,28 @@ REPORT_FILES = (
     Path("pdf/ontario-restaurant-seasonality.pdf"),
     Path("pdf/summary.pdf"),
     Path("seasonal-profile.png"),
+    Path("normalized-sales.csv"),
     Path("monthly-sales.csv"),
     Path("seasonal-profile.csv"),
+    Path("seasonal-ranks.csv"),
     Path("provenance.json"),
 )
 
 
-def _write_monthly(path, results, quality):
+def _write_monthly(path, results, dataset):
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("reference_month", "series", "receipts_cad_thousands",
-                         "quality", "monthly_index", "daily_index"))
+                         "quality", "monthly_index", "daily_index", "publication_symbol"))
         for year, month in PERIODS:
             for series in SERIES:
                 result = results[series]
                 period = (year, month)
+                symbol = dataset.publication_symbols[series, period]
                 writer.writerow((
-                    f"{year}-{month:02d}", series, result.sales[period], quality[series, period],
+                    f"{year}-{month:02d}", series, result.sales[period], dataset.quality[series, period],
                     f"{result.monthly_index[period]:.6f}", f"{result.daily_index[period]:.6f}",
+                    "unknown" if symbol is None else symbol,
                 ))
 
 
@@ -54,6 +58,24 @@ def _write_profile(path, results):
                     daily.median, daily.minimum, daily.maximum,
                 )
                 writer.writerow((f"{month:02d}", series, *(f"{score:.6f}" for score in scores)))
+
+
+def _write_ranks(path, results):
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("series", "basis", "comparison", "year", "lowest_months", "highest_months"))
+        for series in SERIES:
+            result = results[series]
+            for basis, index in (("monthly", result.monthly_index), ("daily", result.daily_index)):
+                annual = {
+                    year: month_extrema({month: index[year, month] for month in MONTHS})
+                    for year in YEARS
+                }
+                for comparison, ranks in (("single_year", annual), ("omit_year", leave_one_year_out(index))):
+                    for year, extrema in ranks.items():
+                        low = "|".join(f"{month:02d}" for month in extrema.low)
+                        high = "|".join(f"{month:02d}" for month in extrema.high)
+                        writer.writerow((series, basis, comparison, year, low, high))
 
 
 def _render(bundle, cache, results, provenance):
@@ -82,8 +104,10 @@ def _build(output_dir, snapshot):
         staging = Path(scratch)
         bundle = staging / "bundle"
         _render(bundle, staging / ".matplotlib", results, dataset.provenance)
-        _write_monthly(bundle / "monthly-sales.csv", results, dataset.quality)
+        (bundle / "normalized-sales.csv").write_bytes(dataset.normalized_csv)
+        _write_monthly(bundle / "monthly-sales.csv", results, dataset)
         _write_profile(bundle / "seasonal-profile.csv", results)
+        _write_ranks(bundle / "seasonal-ranks.csv", results)
         (bundle / "provenance.json").write_text(
             json.dumps(dataset.provenance, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",

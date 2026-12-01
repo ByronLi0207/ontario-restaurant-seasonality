@@ -1,5 +1,5 @@
 *.pdf binary
 *.png binary
 data/ontario_restaurant_sales_2022_2025.csv text eol=lf
-examples/seasonal-profile.csv text eol=lf
+examples/*.csv text eol=lf
 examples/provenance.json text eol=lf

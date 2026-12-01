@@ -2,6 +2,7 @@ import csv
 import json
 import subprocess
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
@@ -78,11 +79,17 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
     assert provenance["source"] == "release snapshot"
     assert provenance["observations"] == 96
     assert provenance["quality_counts"] == {"A": 96}
+    normalized = (generation / "normalized-sales.csv").read_bytes()
+    assert normalized == (ROOT / "data/ontario_restaurant_sales_2022_2025.csv").read_bytes()
+    assert sha256(normalized).hexdigest() == provenance["snapshot_sha256"]
+    assert provenance["publication_symbol_counts"] == {}
     assert provenance == json.loads((EXAMPLES / "provenance.json").read_text(encoding="utf-8"))
 
     monthly = _read_csv(generation / "monthly-sales.csv")
     profile = _read_csv(generation / "seasonal-profile.csv")
     assert len(monthly) == 96
+    assert monthly == _read_csv(EXAMPLES / "monthly-sales.csv")
+    assert all(row["publication_symbol"] == "" for row in monthly)
     assert monthly[0]["receipts_cad_thousands"] == "468934"
     assert len(profile) == 24
     assert profile == _read_csv(EXAMPLES / "seasonal-profile.csv")
@@ -98,3 +105,36 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
     assert _extrema(profile, "limited_service", "daily_median") == (
         ("01", 86.261904), ("06", 107.014371)
     )
+
+
+    rankings = _read_csv(generation / "seasonal-ranks.csv")
+    assert len(rankings) == 32
+    assert rankings == _read_csv(EXAMPLES / "seasonal-ranks.csv")
+    by_group = {
+        (row["series"], row["basis"], row["comparison"], row["year"]): row
+        for row in rankings
+    }
+    annual_leaders = [
+        by_group["limited_service", "monthly", "single_year", year]["highest_months"]
+        for year in ("2022", "2023", "2024", "2025")
+    ]
+    assert annual_leaders == ["07", "07", "08", "08"]
+    assert by_group["limited_service", "monthly", "omit_year", "2025"]["highest_months"] == "07"
+    assert by_group["full_service", "monthly", "omit_year", "2025"]["lowest_months"] == "01"
+    assert all(
+        row["lowest_months"] == "01"
+        for row in rankings
+        if row["basis"] == "daily" and row["comparison"] == "omit_year"
+    )
+
+
+def test_rank_export_preserves_ties(tmp_path):
+    from data_report.__main__ import _write_ranks
+    from data_report.analysis import PERIODS, SERIES, analyze
+
+    results = analyze({series: {period: 1000 for period in PERIODS} for series in SERIES})
+    target = tmp_path / "ranks.csv"
+    _write_ranks(target, results)
+    first = _read_csv(target)[0]
+    every_month = "|".join(f"{month:02d}" for month in range(1, 13))
+    assert first["lowest_months"] == first["highest_months"] == every_month

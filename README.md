@@ -2,15 +2,24 @@
 
 A reproducible analysis of when full-service restaurants and limited-service eating places in Ontario record their strongest and weakest monthly sales.
 
-Owners and managers can use the provincial patterns as a starting point for seasonal staffing, purchasing, and cash-flow planning. The report covers four complete calendar years (2022 through 2025) using unadjusted nominal sales from Statistics Canada.
+The [one-page brief](examples/summary.pdf) and [full report](examples/ontario-restaurant-seasonality.pdf) show how an Ontario operator can use the provincial results to test a sales budget. The report uses an illustrative CAD $80,000 monthly sales baseline. Apply the historical index to sales scenarios, then use your store's collection and card-settlement dates to estimate cash inflows. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
 
-![Monthly sales seasonality in Ontario by restaurant format](examples/seasonal-profile.png)
+![Seasonal sales chart for two Ontario restaurant formats. Full-service sales reach a December high. Limited-service sales in July and August are nearly tied. The chart data are linked below.](examples/seasonal-profile.png)
 
-In the release snapshot retrieved on December 1, 2026, February had the lowest median monthly sales index for both formats (82.8 for full-service and 83.7 for limited-service, where 100 is the same year's average month). December led for full-service (113.9). For limited-service, August (108.3) led July by just 0.24 index points, and each month ranked first in two of the four years. Leaving out 2025 shifts the limited-service peak to July and the full-service low to January. January is the lowest month for both formats on a per-calendar-day basis even when any one of the four years is left out. Use monthly totals for cash-flow planning and the per-day comparison to gauge the effect of month length.
+In the release snapshot retrieved on December 1, 2026, February had the lowest median monthly sales index for both formats (82.8 for full-service and 83.7 for limited-service, where 100 is the same year's average month). December led for full-service (113.9). For limited-service, August (108.3) led July by just 0.24 index points. Leaving out 2025 moves the limited-service peak to July and the full-service low to January.
 
-- [Full report (PDF)](examples/ontario-restaurant-seasonality.pdf)
-- [One-page summary (PDF)](examples/summary.pdf)
-- [Chart data (CSV)](examples/seasonal-profile.csv)
+| Year | Limited-service monthly leader in that year | Leader after omitting that year |
+| --- | --- | --- |
+| 2022 | July | August |
+| 2023 | July | August |
+| 2024 | August | August |
+| 2025 | August | July |
+
+On a per-calendar-day basis, January had the lowest median for both formats (82.6 for full-service and 86.3 for limited-service, where 100 is the same year's average day). Both January lows hold when any one year is omitted.
+
+- [Monthly nominal sales and both indices (CSV)](examples/monthly-sales.csv)
+- [Chart data with monthly and daily medians and ranges (CSV)](examples/seasonal-profile.csv)
+- [Annual and leave-one-year-out rankings for both formats (CSV)](examples/seasonal-ranks.csv)
 - [Source metadata and hashes (JSON)](examples/provenance.json)
 - [Portfolio description](examples/portfolio.md)
 
@@ -26,7 +35,7 @@ The first run installs the locked dependencies. Snapshot builds use the included
 
 ## Refresh from Statistics Canada
 
-Run the same command without `--snapshot` to download the current public table and rebuild the report for the same 2022–2025 window:
+Run the same command without `--snapshot` to download the current public table and rebuild the report for the same 2022 through 2025 window:
 
 ```sh
 uv run --locked python -m data_report
@@ -36,22 +45,26 @@ The live download requires internet access. Both modes run without a Statistics 
 
 ## Generated files
 
-Each successful build writes a complete generation under `output/runs/<id>/` and prints its location. Open `output/latest.json` and resolve the `generation` path relative to `output/` to find the latest complete set. The pointer updates after all six files are ready. Earlier generations remain available for comparison.
+Each successful build writes a complete generation under `output/runs/<id>/` and prints its location. Open `output/latest.json` and resolve the `generation` path relative to `output/` to find the latest complete set. The pointer updates after all eight files are ready. Earlier generations remain available for comparison.
 
 | File within a generation | Contents |
 | --- | --- |
-| `pdf/ontario-restaurant-seasonality.pdf` | Full report |
+| `pdf/ontario-restaurant-seasonality.pdf` | Full report with section bookmarks |
 | `pdf/summary.pdf` | One-page brief for a general audience |
 | `seasonal-profile.png` | Monthly comparison chart |
-| `monthly-sales.csv` | Selected monthly sales estimates and indices |
+| `normalized-sales.csv` | Exact normalized input used for the build |
+| `monthly-sales.csv` | Nominal sales estimates, both indices, quality grade, and publication symbol |
 | `seasonal-profile.csv` | Calculated seasonal profiles |
-| `provenance.json` | Input source, retrieval date, quality counts, and SHA-256 hashes |
+| `seasonal-ranks.csv` | Lowest and highest months for each year and each omitted-year comparison |
+| `provenance.json` | Input source, retrieval date, separate quality and publication symbol counts, and SHA-256 hashes |
 
 Use `--output-dir PATH` to send the generated files to another directory.
 
+In the CSVs, `receipts_cad_thousands` is the nominal sales measure named `Receipts` in the source table. Publication symbols are `p` for preliminary and `r` for revised. A blank means the source row carried neither symbol. A monthly export from a legacy snapshot uses `unknown` for an unrecorded symbol. In the ranks CSV, `year` identifies the year used in a `single_year` result or the year excluded in an `omit_year` result. Multiple tied months are separated by `|`.
+
 ## Data and limitations
 
-The analysis uses the unadjusted Ontario series for full-service restaurants and limited-service eating places in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These are provincial sales totals in current Canadian dollars. They combine effects such as price changes, trading days, and changes in the mix or number of outlets. The historical profiles describe typical months in the selected years. Use local sales and cost records to set operating targets.
+The analysis uses the unadjusted Ontario series for full-service restaurants and limited-service eating places in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These are provincial nominal sales totals in current Canadian dollars. They combine effects such as price changes, trading days, and changes in the mix or number of outlets. The historical profiles describe typical months in the selected years. Use local sales, collections, and cost records to set operating targets.
 
 The report includes the method and interpretation notes. Statistics Canada may revise published values over time. Use snapshot mode to reproduce the release data vintage. The code is MIT-licensed. Source data are governed by the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence). See the [data notes](data/README.md) for provenance and redistribution terms.
 
@@ -59,7 +72,7 @@ Adapted from Statistics Canada, Monthly survey of food services and drinking pla
 
 ## Tests and citation
 
-Run the test suite with `uv run --locked pytest -q`. See [CONTRIBUTING.md](CONTRIBUTING.md) for verification steps.
+Run the test suite with `uv run --locked pytest -q`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the CI matrix and snapshot refresh steps.
 
 Cite the project using [CITATION.cff](CITATION.cff). Cite Statistics Canada separately when using its data. Before publication, replace the author and repository-owner placeholders with the intended public attribution and repository URL.
 

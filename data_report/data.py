@@ -8,7 +8,9 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from hashlib import sha256
+from http.client import IncompleteRead
 from pathlib import Path
+from typing import Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
@@ -30,7 +32,8 @@ SERIES_LABELS = {
 }
 VECTORS = {"full_service": "v42170623", "limited_service": "v42170625"}
 DATES = {f"{year}-{month:02d}": (year, month) for year, month in PERIODS}
-COLUMNS = ("reference_month", "series", "receipts_cad_thousands", "quality")
+LEGACY_COLUMNS = ("reference_month", "series", "receipts_cad_thousands", "quality")
+COLUMNS = (*LEGACY_COLUMNS, "publication_symbol")
 MAX_ARCHIVE_BYTES = 20_000_000
 MAX_CSV_BYTES = 30_000_000
 
@@ -39,6 +42,7 @@ MAX_CSV_BYTES = 30_000_000
 class Dataset:
     sales: dict[str, dict[tuple[int, int], int]]
     quality: dict[tuple[str, tuple[int, int]], str]
+    publication_symbols: dict[tuple[str, tuple[int, int]], Optional[str]]
     normalized_csv: bytes
     provenance: dict
 
@@ -52,22 +56,27 @@ def download_archive() -> bytes:
     )
     try:
         with urlopen(request, timeout=30) as response:
+            expected_size = getattr(response, "length", None)
             content = response.read(MAX_ARCHIVE_BYTES + 1)
     except HTTPError as error:
         raise ValueError(
             f"Statistics Canada download returned HTTP {error.code}. "
             "Retry later or use --snapshot."
         ) from error
+    except IncompleteRead as error:
+        raise ValueError("Statistics Canada download was incomplete. Retry or use --snapshot.") from error
     except (URLError, OSError) as error:
         raise ValueError(
             "Statistics Canada download failed. Check the connection or use --snapshot."
         ) from error
     if len(content) > MAX_ARCHIVE_BYTES:
         raise ValueError("Statistics Canada download exceeds the archive size limit")
+    if expected_size is not None and len(content) < expected_size:
+        raise ValueError("Statistics Canada download was incomplete. Retry or use --snapshot.")
     return content
 
 
-def _record(observations, reference_month, series, raw_value, quality):
+def _record(observations, reference_month, series, raw_value, quality, publication_symbol=None):
     if reference_month not in DATES or series not in SERIES:
         raise ValueError(f"Unexpected observation: {reference_month} {series}")
     if (series, reference_month) in observations:
@@ -76,28 +85,36 @@ def _record(observations, reference_month, series, raw_value, quality):
         raise ValueError(f"{reference_month} {series}: sales must be a positive integer")
     if quality not in {"A", "B", "C", "D", "E"}:
         raise ValueError(f"{reference_month} {series}: unsupported quality status {quality!r}")
-    observations[series, reference_month] = (int(raw_value), quality)
+    if publication_symbol not in {"", "p", "r", None}:
+        raise ValueError(f"{reference_month} {series}: unsupported publication symbol")
+    observations[series, reference_month] = (int(raw_value), quality, publication_symbol)
 
 
-def _build_dataset(observations, source, retrieved_on, source_zip_sha256):
+def _build_dataset(observations, source, retrieved_on, source_zip_sha256, *, columns=COLUMNS):
     sales = {series: {} for series in SERIES}
     quality = {}
+    publication_symbols = {}
     normalized = io.StringIO(newline="")
     writer = csv.writer(normalized, lineterminator="\n")
-    writer.writerow(COLUMNS)
+    writer.writerow(columns)
     for reference_month, period in DATES.items():
         for series in SERIES:
             if (series, reference_month) not in observations:
                 raise ValueError(f"Input is missing {reference_month} for {series}")
-            value, status = observations[series, reference_month]
+            value, status, symbol = observations[series, reference_month]
             sales[series][period] = value
             quality[series, period] = status
-            writer.writerow((reference_month, series, value, status))
+            publication_symbols[series, period] = symbol
+            record = (reference_month, series, value, status)
+            if columns == COLUMNS:
+                record += (symbol,)
+            writer.writerow(record)
 
     normalized_csv = normalized.getvalue().encode("utf-8")
     return Dataset(
         sales=sales,
         quality=quality,
+        publication_symbols=publication_symbols,
         normalized_csv=normalized_csv,
         provenance={
             "source": source,
@@ -108,16 +125,38 @@ def _build_dataset(observations, source, retrieved_on, source_zip_sha256):
             "snapshot_sha256": sha256(normalized_csv).hexdigest(),
             "observations": len(quality),
             "quality_counts": dict(Counter(quality.values())),
+            "publication_symbol_counts": (
+                dict(Counter(symbol for symbol in publication_symbols.values() if symbol))
+                if columns == COLUMNS else None
+            ),
         },
     )
 
 
+def _read_header(reader, label):
+    header = tuple(next(reader, ()))
+    if len(set(header)) != len(header):
+        raise ValueError(f"{label} has duplicate column names")
+    return header
+
+
+def _read_rows(reader, header, label):
+    for row in reader:
+        if len(row) != len(header):
+            raise ValueError(
+                f"{label} line {reader.line_num}: expected {len(header)} columns, got {len(row)}"
+            )
+        yield dict(zip(header, row))
+
+
 def _read_source(stream):
-    reader = csv.DictReader(stream)
-    if reader.fieldnames is None or not SOURCE_COLUMNS <= set(reader.fieldnames):
+    label = "Statistics Canada CSV"
+    reader = csv.reader(stream, strict=True)
+    header = _read_header(reader, label)
+    if not SOURCE_COLUMNS <= set(header):
         raise ValueError("Statistics Canada CSV is missing required columns")
     observations = {}
-    for row in reader:
+    for row in _read_rows(reader, header, label):
         series = SERIES_LABELS.get(row["North American Industry Classification System (NAICS)"])
         reference_month = row["REF_DATE"]
         if (
@@ -132,9 +171,9 @@ def _read_source(stream):
             raise ValueError(f"{reference_month} {series}: unexpected sales units")
         if row["VECTOR"] != VECTORS[series]:
             raise ValueError(f"{reference_month} {series}: unexpected Statistics Canada vector")
-        if row["SYMBOL"] not in {"", "r", "p"} or row["TERMINATED"] != "":
+        if row["TERMINATED"] != "":
             raise ValueError(f"{reference_month} {series}: unsupported publication status")
-        _record(observations, reference_month, series, row["VALUE"], row["STATUS"])
+        _record(observations, reference_month, series, row["VALUE"], row["STATUS"], row["SYMBOL"])
     return observations
 
 
@@ -147,8 +186,10 @@ def dataset_from_archive(payload: bytes, retrieved_on: date) -> Dataset:
             with archive.open(matches[0]) as member:
                 with io.TextIOWrapper(member, encoding="utf-8-sig", newline="") as stream:
                     observations = _read_source(stream)
-    except (BadZipFile, csv.Error, UnicodeDecodeError, NotImplementedError) as error:
-        raise ValueError("Could not read the Statistics Canada CSV archive") from error
+    except (BadZipFile, EOFError, csv.Error, UnicodeDecodeError, NotImplementedError) as error:
+        raise ValueError(
+            "Could not read the Statistics Canada CSV archive. Retry or use --snapshot."
+        ) from error
     return _build_dataset(observations, "live download", retrieved_on, sha256(payload).hexdigest())
 
 
@@ -172,15 +213,22 @@ def load_snapshot(directory: Path) -> Dataset:
 
     if sha256(content).hexdigest() != checksum:
         raise ValueError("Release snapshot checksum does not match its provenance")
-    with io.StringIO(content.decode("utf-8"), newline="") as stream:
-        observations = {}
-        reader = csv.DictReader(stream)
-        if tuple(reader.fieldnames or ()) != COLUMNS:
-            raise ValueError("Release snapshot has unexpected columns")
-        for row in reader:
-            _record(observations, *(row[column] for column in COLUMNS))
-    dataset = _build_dataset(observations, "release snapshot", metadata_date, source_hash)
+    try:
+        with io.StringIO(content.decode("utf-8"), newline="") as stream:
+            observations = {}
+            reader = csv.reader(stream, strict=True)
+            label = "Release snapshot"
+            columns = _read_header(reader, label)
+            if columns not in (COLUMNS, LEGACY_COLUMNS):
+                raise ValueError("Release snapshot has unexpected columns")
+            for row in _read_rows(reader, columns, label):
+                _record(observations, *(row[column] for column in columns))
+    except (csv.Error, UnicodeDecodeError) as error:
+        raise ValueError("Could not read release snapshot CSV") from error
+    dataset = _build_dataset(observations, "release snapshot", metadata_date, source_hash, columns=columns)
     expected_metadata = dict(dataset.provenance, source="live download")
+    if columns == LEGACY_COLUMNS:
+        expected_metadata.pop("publication_symbol_counts")
     if dataset.normalized_csv != content or expected_metadata != metadata:
         raise ValueError("Release snapshot content or provenance is inconsistent")
     return dataset

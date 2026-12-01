@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Preserved preliminary and revised source symbols independently of quality
+  grades. Updated the bundled schema from the original archive while keeping
+  earlier snapshots readable.
+- Rejected duplicate CSV columns and irregular rows, and added snapshot
+  guidance for incomplete downloads.
+- Added exact normalized inputs and seasonal ranks to each build. Published
+  monthly indices and ranks with the examples and documented the snapshot
+  refresh procedure.
+- Made report extrema tie-aware, added PDF section bookmarks and January's
+  per-day table values, and clarified how nominal sales relate to cash timing.
+- Expanded the release scan to catch home-relative paths.
+
 - Added year-by-year and leave-one-year-out checks to the seasonality report,
   including the close July and August limited-service results.
 - Made the release snapshot the quick start, preserved its LF line endings on
