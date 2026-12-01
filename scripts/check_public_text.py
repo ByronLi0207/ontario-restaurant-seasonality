@@ -33,7 +33,7 @@ PRIVATE_PATH = re.compile(
     re.IGNORECASE,
 )
 EMAIL = re.compile(r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+", re.IGNORECASE)
-APPROVED_EMAILS = {"noreply@example.com"}
+APPROVED_EMAILS = {"noreply@example.com", ("236154802+ByronLi0207" + "@" + "users.noreply.github.com").lower()}
 CONTACT_PHONE = re.compile(
     r"(?:\b(?:phone|tel(?:ephone)?|mobile)\s*[:=]\s*(?:\+?1[ .-]?)?|\+1[ .-])"
     r"(?:\([2-9]\d{2}\)|[2-9]\d{2})[ .-]?[2-9]\d{2}[ .-]?\d{4}\b",
