@@ -50,6 +50,8 @@ class ShareHoldout:
 
     seasonal_mae_pp: Fraction
     equal_month_mae_pp: Fraction
+    prior_year_mae_pp: Fraction
+    calendar_day_mae_pp: Fraction
 
 
 def month_extrema(values: Mapping[int, Union[Fraction, float]]) -> MonthExtrema:
@@ -77,21 +79,43 @@ def leave_one_year_out(index: Mapping[tuple[int, int], Fraction]) -> dict[int, M
     return rankings
 
 
-def latest_year_share_holdout(result: SeriesAnalysis) -> ShareHoldout:
-    """Score preceding years' median monthly shares against the last study year."""
-    medians = _month_medians(result.monthly_index, YEARS[:-1])
+def _share_holdout(result: SeriesAnalysis, preceding: Sequence[int], year: int) -> ShareHoldout:
+    medians = _month_medians(result.monthly_index, preceding)
     median_total = sum(medians.values())
-    held_out = YEARS[-1]
-    observed = {
-        month: Fraction(result.sales[held_out, month], result.annual_totals[held_out])
+    previous = preceding[-1]
+    days = [monthrange(year, month)[1] for month in MONTHS]
+    days_in_year = sum(days)
+    observed = [
+        Fraction(result.sales[year, month], result.annual_totals[year])
         for month in MONTHS
-    }
+    ]
+
+    def error(shares):
+        return 100 * mean(abs(estimate - actual) for estimate, actual in zip(shares, observed))
+
     equal_share = Fraction(1, len(MONTHS))
     return ShareHoldout(
-        seasonal_mae_pp=100 * mean(abs(medians[month] / median_total - share)
-                                   for month, share in observed.items()),
-        equal_month_mae_pp=100 * mean(abs(equal_share - share) for share in observed.values()),
+        seasonal_mae_pp=error(medians[month] / median_total for month in MONTHS),
+        equal_month_mae_pp=error(equal_share for month in MONTHS),
+        prior_year_mae_pp=error(
+            Fraction(result.sales[previous, month], result.annual_totals[previous])
+            for month in MONTHS
+        ),
+        calendar_day_mae_pp=error(Fraction(count, days_in_year) for count in days),
     )
+
+
+def rolling_share_holdouts(result: SeriesAnalysis) -> dict[int, ShareHoldout]:
+    """Score each study year with at least two preceding years of sales."""
+    return {
+        year: _share_holdout(result, YEARS[:count], year)
+        for count, year in enumerate(YEARS[2:], start=2)
+    }
+
+
+def latest_year_share_holdout(result: SeriesAnalysis) -> ShareHoldout:
+    """Return the benchmark errors for the last study year's holdout."""
+    return _share_holdout(result, YEARS[:-1], YEARS[-1])
 
 
 def _calendar_profile(index: Mapping[tuple[int, int], Fraction]) -> dict[int, MonthSummary]:

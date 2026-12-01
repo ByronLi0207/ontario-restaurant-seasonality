@@ -4,7 +4,13 @@ from statistics import mean
 
 import pytest
 
-from data_report.analysis import analyze, latest_year_share_holdout, leave_one_year_out, month_extrema
+from data_report.analysis import (
+    analyze,
+    latest_year_share_holdout,
+    leave_one_year_out,
+    month_extrema,
+    rolling_share_holdouts,
+)
 
 
 YEARS = (2022, 2023, 2024, 2025)
@@ -119,16 +125,37 @@ def test_omitting_a_year_can_reverse_the_median_rank(sales):
         assert checks[year].high == (7,)
 
 
-def test_share_holdout_fits_only_years_before_the_test_year(sales):
+def test_rolling_share_holdouts_fit_only_years_before_each_test_year(sales):
     full = sales["full_service"]
     for year, january in zip(YEARS, (10_000, 13_000, 15_000, 12_000)):
         full[year, 1] = january
         full[year, 2] = 20_000 - january
 
-    metrics = latest_year_share_holdout(analyze(sales)["full_service"])
+    result = analyze(sales)["full_service"]
+    metrics = rolling_share_holdouts(result)
 
-    assert metrics.seasonal_mae_pp == Fraction(5, 36)
-    assert metrics.equal_month_mae_pp == Fraction(5, 18)
+    assert tuple(metrics) == (2024, 2025)
+    assert metrics[2024].seasonal_mae_pp == Fraction(35, 72)
+    assert metrics[2024].prior_year_mae_pp == Fraction(5, 18)
+    assert metrics[2025].seasonal_mae_pp == Fraction(5, 36)
+    assert metrics[2025].prior_year_mae_pp == Fraction(5, 12)
+    assert metrics[2025].equal_month_mae_pp == Fraction(5, 18)
+    assert latest_year_share_holdout(result) == metrics[2025]
+
+
+def test_rolling_calendar_baseline_uses_days_in_each_held_out_year(sales):
+    full = sales["full_service"]
+    for year, month in full:
+        full[year, month] = 100 * calendar.monthrange(year, month)[1]
+
+    metrics = rolling_share_holdouts(analyze(sales)["full_service"])
+    february_gap = Fraction(29, 366) - Fraction(28, 365)
+    # In prior-year shares the months other than February have the same
+    # combined absolute gap as February, because each year sums to one.
+    prior_error = 100 * 2 * february_gap / 12
+    for result in metrics.values():
+        assert result.calendar_day_mae_pp == 0
+        assert result.prior_year_mae_pp == prior_error
 
 
 def test_share_holdout_normalizes_years_and_median_weights(sales):

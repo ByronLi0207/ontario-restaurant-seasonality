@@ -8,9 +8,11 @@ from zipfile import ZipFile
 import pytest
 from pypdf import PdfReader
 
+from scripts import package_report
 from scripts.check_public_text import findings, public_text
+from scripts.check_release import release_differences
 from scripts.package_report import (
-    generation_from_latest, main, publish_examples, render_report_markdown,
+    generation_from_latest, main, publish_examples, render_report_markdown, stage_examples,
 )
 
 
@@ -78,6 +80,27 @@ def test_package_rejects_an_outside_generation(generation, tmp_path):
     pointer.write_text(json.dumps({"generation": "../other"}), encoding="utf-8")
     with pytest.raises(ValueError, match="direct directory within runs"):
         generation_from_latest(tmp_path)
+
+
+def test_a_failed_stage_keeps_the_last_complete_report(generation, tmp_path, monkeypatch):
+    release_root = tmp_path / "release"
+    first = stage_examples(generation, release_root)
+    second = stage_examples(generation, release_root)
+    assert second != first
+    assert generation_from_latest(release_root) == second
+    assert not list(release_differences(release_root, first))
+
+    def fail_during_write(_generation, output):
+        output.mkdir()
+        (output / "report.md").write_text("Partial report\n", encoding="utf-8")
+        raise OSError("Interrupted staging")
+
+    monkeypatch.setattr(package_report, "publish_examples", fail_during_write)
+    with pytest.raises(OSError, match="Interrupted staging"):
+        stage_examples(generation, release_root)
+    assert generation_from_latest(release_root) == second
+    assert set((release_root / "runs").iterdir()) == {first, second}
+    assert (second / "report.md").read_bytes() == (first / "report.md").read_bytes()
 
 
 def test_package_requires_an_explicit_staging_directory(tmp_path, capsys):

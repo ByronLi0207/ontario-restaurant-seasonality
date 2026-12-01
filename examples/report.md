@@ -91,16 +91,20 @@ The table recalculates the indices' monthly medians with one year omitted. It re
 | 2024 | February | August | January | January | June |
 | 2025 | January | July | January | January | June |
 
-### Exploratory check on 2025
+### Retrospective allocation checks for 2024 and 2025
 
-The seasonal allocation uses the median monthly indices from 2022 through 2024, normalized to sum to 100%. The equal-month allocation assigns one twelfth to each month. We used 2025 provincial monthly sales divided by that year's total as the observed shares. The table averages the 12 absolute differences from those shares in percentage points.
+For each held-out year, the seasonal allocation uses the median monthly indices from 2022 through the previous year, normalized to sum to 100%. The prior-year allocation repeats the previous year's actual sales shares. The calendar-day allocation assigns each month its share of the held-out year's calendar days, including leap days. The equal-month allocation assigns one twelfth to each month.
 
-| Format | Seasonal share error (pp) | Equal-month share error (pp) | Lower error |
-| --- | --- | --- | --- |
-| Full-service | 0.178 | 0.605 | Seasonal shares |
-| Limited-service | 0.103 | 0.475 | Seasonal shares |
+The table gives the mean absolute error over 12 months, in percentage points, against the province's actual monthly shares of sales in each held-out year. The lowest errors are chosen before rounding, with exact ties retained.
 
-This comparison uses a single held-out year for each format. It evaluates how to split an annual total. Store-level forecasting needs separate validation.
+| Held-out year | Format | Seasonal | Prior year | Calendar days | Equal months | Lowest error |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2024 | Full-service | 0.4942 | 0.2137 | 0.4645 | 0.4930 | Prior year |
+| 2024 | Limited-service | 0.1124 | 0.0812 | 0.4916 | 0.5372 | Prior year |
+| 2025 | Full-service | 0.1776 | 0.1370 | 0.5308 | 0.6048 | Prior year |
+| 2025 | Limited-service | 0.1029 | 0.1018 | 0.4287 | 0.4748 | Prior year |
+
+The two retrospective checks use the same published data vintage retrieved 2026-12-01 (UTC). Later revisions can affect historical sales. The comparison evaluates how to split a known annual total. Store-level forecasting needs separate validation.
 
 The observed range describes the four study years. It gives no calibrated coverage for future sales. The calculation uses the complete sales history for each study year. Prices, regional demand, business mix, opening days and revisions can make a store's sales differ from the provincial benchmark. Use local records and costs when setting an operating budget.
 

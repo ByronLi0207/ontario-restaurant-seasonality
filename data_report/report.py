@@ -342,9 +342,13 @@ def _cover(page, results):
                     "when months are put on a per-day basis. Page 5 walks through a budget "
                     "example. Pages 6-7 document the methods and limitations.",
                     561)
-    page.text("Categories include full-service restaurants and limited-service eating places. "
-              "Sales are nominal, in current Canadian dollars.",
-              top + 14, size=10, colour=MUTED)
+    top = page.text("Categories include full-service restaurants and limited-service eating places. "
+                    "Sales are nominal, in current Canadian dollars.",
+                    top + 14, size=10, colour=MUTED)
+    page.text("<b>Companion files.</b> Extract the report bundle into one folder to keep the chart "
+              "tables and budget CSV beside the PDF. If your viewer blocks local links, open "
+              "chart-data.html or chart-data.md directly.",
+              top + 10, size=10, colour=MUTED)
     page.footer(1, 7)
 
 

@@ -14,8 +14,9 @@ from zipfile import ZipFile, ZipInfo
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data_report.analysis import SERIES, YEARS, analyze, latest_year_share_holdout, leave_one_year_out
+from data_report.analysis import SERIES, YEARS, analyze, leave_one_year_out, rolling_share_holdouts
 from data_report.chart_data import render_chart_data
+from data_report.publication import generation_from_latest, stage_generation
 from data_report.report_facts import (
     ATTRIBUTION,
     EXAMPLE_MONTHLY_BASELINE_CAD,
@@ -37,15 +38,6 @@ COPY_FILES = (
 EXAMPLE_FILE_NAMES = tuple(Path(name).name for name in COPY_FILES) + (
     "report.md", "chart-data.md", "report-bundle.zip",
 )
-
-
-def generation_from_latest(output_root):
-    output_root = output_root.resolve()
-    pointer = json.loads((output_root / "latest.json").read_text(encoding="utf-8"))
-    generation = (output_root / pointer["generation"]).resolve()
-    if generation.parent != output_root / "runs" or not generation.is_dir():
-        raise ValueError("The generation must be a direct directory within runs")
-    return generation
 
 
 def read_csv_rows(path):
@@ -134,17 +126,18 @@ def render_report_markdown(generation):
          format_months(limited_daily_omit[year].high))
         for year in YEARS
     ]
+    holdouts = {name: rolling_share_holdouts(results[name]) for name in SERIES}
+    holdout_methods = ("Seasonal", "Prior year", "Calendar days", "Equal months")
     holdout_rows = []
-    for name in SERIES:
-        metrics = latest_year_share_holdout(results[name])
-        seasonal, equal_month = metrics.seasonal_mae_pp, metrics.equal_month_mae_pp
-        if seasonal < equal_month:
-            lower_error = "Seasonal shares"
-        elif equal_month < seasonal:
-            lower_error = "Equal months"
-        else:
-            lower_error = "Tie"
-        holdout_rows.append((LABELS[name], _decimal(seasonal, 3), _decimal(equal_month, 3), lower_error))
+    for year in YEARS[2:]:
+        for name in SERIES:
+            metrics = holdouts[name][year]
+            errors = (metrics.seasonal_mae_pp, metrics.prior_year_mae_pp,
+                      metrics.calendar_day_mae_pp, metrics.equal_month_mae_pp)
+            minimum = min(errors)
+            winners = ", ".join(method for method, error in zip(holdout_methods, errors)
+                                if error == minimum)
+            holdout_rows.append((year, LABELS[name], *(_decimal(error, 4) for error in errors), winners))
 
     quality = ", ".join(f"{grade}: {count}" for grade, count in sorted(provenance["quality_counts"].items()))
     symbols = provenance["publication_symbol_counts"]
@@ -218,13 +211,15 @@ The table recalculates the indices' monthly medians with one year omitted. It re
 {markdown_table(("Year omitted", "Full-service monthly low", "Limited-service monthly high",
          "Full-service daily low", "Limited-service daily low", "Limited-service daily high"), sensitivity_rows)}
 
-### Exploratory check on {YEARS[-1]}
+### Retrospective allocation checks for {YEARS[2]} and {YEARS[-1]}
 
-The seasonal allocation uses the median monthly indices from {YEARS[0]} through {YEARS[-2]}, normalized to sum to 100%. The equal-month allocation assigns one twelfth to each month. We used {YEARS[-1]} provincial monthly sales divided by that year's total as the observed shares. The table averages the 12 absolute differences from those shares in percentage points.
+For each held-out year, the seasonal allocation uses the median monthly indices from {YEARS[0]} through the previous year, normalized to sum to 100%. The prior-year allocation repeats the previous year's actual sales shares. The calendar-day allocation assigns each month its share of the held-out year's calendar days, including leap days. The equal-month allocation assigns one twelfth to each month.
 
-{markdown_table(("Format", "Seasonal share error (pp)", "Equal-month share error (pp)", "Lower error"), holdout_rows)}
+The table gives the mean absolute error over 12 months, in percentage points, against the province's actual monthly shares of sales in each held-out year. The lowest errors are chosen before rounding, with exact ties retained.
 
-This comparison uses a single held-out year for each format. It evaluates how to split an annual total. Store-level forecasting needs separate validation.
+{markdown_table(("Held-out year", "Format", *holdout_methods, "Lowest error"), holdout_rows)}
+
+The two retrospective checks use the same published data vintage retrieved {provenance["retrieved_on"]} (UTC). Later revisions can affect historical sales. The comparison evaluates how to split a known annual total. Store-level forecasting needs separate validation.
 
 {OBSERVED_RANGE_CAVEAT} The calculation uses the complete sales history for each study year. Prices, regional demand, business mix, opening days and revisions can make a store's sales differ from the provincial benchmark. Use local records and costs when setting an operating budget.
 
@@ -264,13 +259,26 @@ def publish_examples(generation, output_dir):
         (output_dir / name).write_bytes(data)
 
 
+def stage_examples(generation, output_root):
+    with stage_generation(output_root, EXAMPLE_FILE_NAMES) as (bundle, published):
+        publish_examples(generation, bundle)
+    return published
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_root", type=Path, help="build directory containing latest.json")
-    parser.add_argument("--examples-dir", type=Path, required=True, help="explicit staging directory")
+    output = parser.add_mutually_exclusive_group(required=True)
+    output.add_argument("--staging-root", type=Path, help="publish versioned examples under this directory")
+    output.add_argument("--examples-dir", type=Path, help="write to an explicit flat directory")
     args = parser.parse_args(argv)
-    publish_examples(generation_from_latest(args.output_root), args.examples_dir)
-    print(f"Staged public report examples in {args.examples_dir}.")
+    generation = generation_from_latest(args.output_root)
+    if args.staging_root is not None:
+        staged = stage_examples(generation, args.staging_root)
+    else:
+        staged = args.examples_dir
+        publish_examples(generation, staged)
+    print(f"Staged public report examples in {staged}.")
 
 
 if __name__ == "__main__":

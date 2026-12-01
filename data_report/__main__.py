@@ -7,15 +7,14 @@ import os
 import sys
 from hashlib import sha256
 from pathlib import Path
-from shutil import copyfile, rmtree
-from tempfile import TemporaryDirectory
+from shutil import copyfile
 from threading import Lock
-from uuid import uuid4
 
 from .analysis import MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema
 from .budget import DEFAULT_ANNUAL_BUDGET_CAD, allocate_annual_budget, annual_budget_shares
 from .chart_data import render_chart_html
 from .data import load_live, load_live_with_archive, load_snapshot
+from .publication import stage_generation
 
 
 SNAPSHOT_DIRECTORY = Path(__file__).resolve().parents[1] / "data"
@@ -140,15 +139,8 @@ def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD, *,
     results = analyze(dataset.sales)
     shares = {series: annual_budget_shares(result.monthly_profile)
               for series, result in results.items()}
-    runs_dir = output_dir / "runs"
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    generation = runs_dir / uuid4().hex
-    latest = output_dir / "latest.json"
-
-    with TemporaryDirectory(prefix=".build-", dir=output_dir) as scratch:
-        staging = Path(scratch)
-        bundle = staging / "bundle"
-        _render(bundle, staging / ".matplotlib", results, dataset.provenance)
+    with stage_generation(output_dir, expected_files) as (bundle, generation):
+        _render(bundle, bundle.parent / ".matplotlib", results, dataset.provenance)
         (bundle / "normalized-sales.csv").write_bytes(dataset.normalized_csv)
         _write_monthly(bundle / "monthly-sales.csv", results, dataset)
         _write_profile(bundle / "seasonal-profile.csv", results, shares)
@@ -162,26 +154,8 @@ def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD, *,
         copyfile(bundle / "annual-budget.csv", bundle / "pdf/annual-budget.csv")
         if archive is not None:
             (bundle / SOURCE_ARCHIVE_FILE).write_bytes(archive)
-        for relative_path in expected_files:
-            artifact = bundle / relative_path
-            if not artifact.is_file() or artifact.stat().st_size == 0:
-                raise ValueError(f"Missing or empty report artifact: {relative_path}")
-
-        pending = staging / latest.name
-        pointer = {"generation": generation.relative_to(output_dir).as_posix()}
-        pending.write_text(json.dumps(pointer) + "\n", encoding="utf-8")
-
-        # Readers resolve a single pointer to a complete set of files. Keep earlier
-        # generations because other readers may still be using them.
-        bundle.rename(generation)
-        try:
-            os.replace(pending, latest)
-        except OSError:
-            rmtree(generation, ignore_errors=True)
-            raise
-
     print(f"Processed {dataset.provenance['observations']} observations ({dataset.provenance['source']}).")
-    print(f"  {latest}")
+    print(f"  {output_dir / 'latest.json'}")
     for relative_path in expected_files:
         print(f"  {generation / relative_path}")
 

@@ -12,6 +12,11 @@ from zlib import error as ZipDataError
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from data_report.publication import release_directory
+
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 BUNDLE = "report-bundle.zip"
@@ -90,6 +95,9 @@ def bundle_differences(staged_path, example_path):
 
 
 def release_differences(staged, examples):
+    staged = release_directory(staged)
+    examples = release_directory(examples)
+
     def read_staged(name):
         return (staged / name).read_bytes()
 
@@ -111,7 +119,10 @@ def main():
     parser.add_argument("staged", type=Path, help="directory containing the freshly staged release")
     parser.add_argument("--examples-dir", type=Path, default=EXAMPLES, help="committed examples directory")
     args = parser.parse_args()
-    differences = list(release_differences(args.staged, args.examples_dir))
+    try:
+        differences = list(release_differences(args.staged, args.examples_dir))
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
     if differences:
         for difference in differences:
             print(difference, file=sys.stderr)
