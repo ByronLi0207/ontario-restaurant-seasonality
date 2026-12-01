@@ -59,6 +59,24 @@ def test_working_filename_and_credential_are_flagged_without_echoing_them(reposi
     assert FAKE_TOKEN not in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("directory", [
+    "~" + "/",
+    "~" + "\\",
+    "$" + "HOME/",
+    "${" + "HOME}/",
+    "%" + "USERPROFILE%\\",
+])
+def test_home_relative_path_is_flagged_without_echoing_it(repository, directory):
+    private_path = directory + ".config/example/settings.ini"
+    target = repository / "notes.txt"
+    target.write_text(f"Local settings were read from `{private_path}`.\n", encoding="utf-8")
+
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "1 private path matches" in result.stdout
+    assert private_path not in result.stdout + result.stderr
+
+
 def test_index_is_scanned_even_after_working_file_is_cleaned(repository):
     target = repository / "example.txt"
     target.write_text(FAKE_TOKEN, encoding="utf-8")

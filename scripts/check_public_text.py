@@ -23,7 +23,8 @@ CJK = re.compile(
 )
 PRIVATE_PATH = re.compile(
     r"/(?:Users|home|Volumes|private/var/folders)/[^\s/]+"
-    r"|[a-z]:[\\/](?:Users|Documents and Settings)[\\/]",
+    r"|[a-z]:[\\/](?:Users|Documents and Settings)[\\/]"
+    r"|(?<![\w/\\])(?:~|\$(?:HOME|\{HOME\})|%USERPROFILE%)[\\/][^\s/\\]",
     re.IGNORECASE,
 )
 EMAIL = re.compile(r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+", re.IGNORECASE)
