@@ -105,6 +105,7 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
     relative_path = Path(pointer["generation"])
     assert relative_path.parts[0] == "runs" and len(relative_path.parts) == 2
     generation = tmp_path / relative_path
+    assert not (generation / "source-archive.zip").exists()
 
     for name, page_count in ((REPORT, 7), (SUMMARY, 1)):
         text, links = _pdf_content(generation / "pdf" / name)
@@ -122,6 +123,16 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
 
     rebuilt_report = PdfReader(generation / "pdf" / REPORT)
     published_report = PdfReader(EXAMPLES / REPORT)
+    _, report_links = _pdf_content(generation / "pdf" / REPORT)
+    chart_html = (generation / "pdf/chart-data.html").read_text(encoding="utf-8")
+    assert chart_html == (EXAMPLES / "chart-data.html").read_text(encoding="utf-8")
+    for number in (1, 2, 3):
+        assert f"chart-data.html#figure-{number}" in report_links
+        assert f'id="figure-{number}"' in chart_html
+    assert "annual-budget.csv" in report_links
+    assert (generation / "pdf/annual-budget.csv").read_bytes() == (
+        generation / "annual-budget.csv"
+    ).read_bytes()
     for page_index in (1, 2, 3):
         rebuilt_chart = rebuilt_report.pages[page_index].images[0].image
         published_chart = published_report.pages[page_index].images[0].image
@@ -192,6 +203,12 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
             assert row["annual_budget_share"] == shares[row["month"], series]
         reported_share = sum(Decimal(row["annual_budget_share"]) for row in rows)
         assert abs(reported_share - 1) < Decimal("0.000000001")
+
+    february = next(row for row in budget if row["series"] == "full_service" and row["month"] == "02")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    nominal_stress = round(800 * Decimal(february["monthly_median_index"]))
+    assert f"CAD ${nominal_stress:,}" in readme
+    assert f"CAD ${int(february['allocated_cad']):,}" in readme
 
 
 def test_chart_companion_matches_the_public_csvs():

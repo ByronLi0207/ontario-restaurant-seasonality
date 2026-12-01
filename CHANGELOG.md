@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Added an opt-in live export of the exact source ZIP, with a digest check
+  before publication. The refresh instructions use files from one generation.
+- Linked the PDF figures to offline HTML tables and linked the report to its
+  budget CSV. Generated companions travel with the PDFs.
+- Explained the static budget export and added a worked settlement and fees
+  example to the brief.
+- Serialized access to Matplotlib's process-wide configuration and made Git
+  test commits independent of commit-signing settings.
+
 - Added normalized annual budget shares and a 12-month allocation for each
   restaurant format. Whole-dollar allocations reconcile to the chosen total.
 - Added a worked sales scenario to the one-page brief and clarified rounding

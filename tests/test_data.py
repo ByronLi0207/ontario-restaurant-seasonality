@@ -238,7 +238,8 @@ def test_snapshot_verification_and_roundtrip(rows, tmp_path):
         data.load_snapshot(tmp_path)
 
 
-def test_default_command_processes_downloaded_zip(rows, tmp_path):
+@pytest.mark.parametrize("save_source_zip", [False, True])
+def test_live_command_processes_downloaded_zip(rows, tmp_path, save_source_zip):
     rows[0]["SYMBOL"] = "p"
     rows[1]["SYMBOL"] = "r"
     archive = make_archive(rows)
@@ -251,11 +252,19 @@ def test_default_command_processes_downloaded_zip(rows, tmp_path):
         "from pathlib import Path\n"
         "from data_report import data\n"
         "payload = Path(sys.argv.pop(1)).read_bytes()\n"
-        "data.download_archive = lambda: payload\n"
+        "downloads = []\n"
+        "def fake_download():\n"
+        "    assert not downloads, 'The archive must only be requested once'\n"
+        "    downloads.append(True)\n"
+        "    return payload\n"
+        "data.download_archive = fake_download\n"
         "runpy.run_module('data_report', run_name='__main__')\n"
     )
+    command = [sys.executable, "-c", fixture_command, str(source), "--output-dir", str(output)]
+    if save_source_zip:
+        command.append("--save-source-zip")
     process = subprocess.run(
-        [sys.executable, "-c", fixture_command, str(source), "--output-dir", str(output)],
+        command,
         cwd=Path(__file__).resolve().parents[1],
         capture_output=True,
         text=True,
@@ -269,6 +278,12 @@ def test_default_command_processes_downloaded_zip(rows, tmp_path):
     provenance = json.loads((generation / "provenance.json").read_text(encoding="utf-8"))
     assert provenance["source"] == "live download"
     assert provenance["source_zip_sha256"] == sha256(archive).hexdigest()
+    retained = generation / "source-archive.zip"
+    if save_source_zip:
+        assert retained.read_bytes() == archive
+        assert sha256(retained.read_bytes()).hexdigest() == provenance["source_zip_sha256"]
+    else:
+        assert not retained.exists()
     assert provenance["quality_counts"] == {"B": 96}
     assert provenance["publication_symbol_counts"] == {"p": 1, "r": 1}
     normalized = (generation / "normalized-sales.csv").read_bytes()
@@ -280,3 +295,12 @@ def test_default_command_processes_downloaded_zip(rows, tmp_path):
     assert monthly[0]["receipts_cad_thousands"] == "1001"
     assert [row["publication_symbol"] for row in monthly[:3]] == ["p", "r", ""]
     assert (generation / "pdf/ontario-restaurant-seasonality.pdf").stat().st_size > 0
+
+
+def test_snapshot_rejects_source_zip_option(tmp_path, capsys):
+    output = tmp_path / "report"
+    with pytest.raises(SystemExit) as error:
+        main(["--snapshot", "--save-source-zip", "--output-dir", str(output)])
+    assert error.value.code == 2
+    assert "--save-source-zip requires a live run" in capsys.readouterr().err
+    assert not output.exists()

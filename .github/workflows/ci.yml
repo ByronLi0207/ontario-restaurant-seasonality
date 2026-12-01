@@ -66,5 +66,5 @@ jobs:
       - name: Check live download on manual runs
         if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux' && matrix.python-version == '3.12'
         run: |
-          uv run --locked python -m data_report --output-dir output/live
+          uv run --locked python -m data_report --save-source-zip --output-dir output/live
           uv run --locked python scripts/check_public_text.py output/live

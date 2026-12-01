@@ -5,20 +5,27 @@ import csv
 import json
 import os
 import sys
+from hashlib import sha256
 from pathlib import Path
-from shutil import rmtree
+from shutil import copyfile, rmtree
 from tempfile import TemporaryDirectory
+from threading import Lock
 from uuid import uuid4
 
 from .analysis import MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema
 from .budget import DEFAULT_ANNUAL_BUDGET_CAD, allocate_annual_budget, annual_budget_shares
-from .data import load_live, load_snapshot
+from .chart_data import render_chart_html
+from .data import load_live, load_live_with_archive, load_snapshot
 
 
 SNAPSHOT_DIRECTORY = Path(__file__).resolve().parents[1] / "data"
+SOURCE_ARCHIVE_FILE = Path("source-archive.zip")
+_RENDER_LOCK = Lock()
 REPORT_FILES = (
     Path("pdf/ontario-restaurant-seasonality.pdf"),
     Path("pdf/summary.pdf"),
+    Path("pdf/chart-data.html"),
+    Path("pdf/annual-budget.csv"),
     Path("seasonal-profile.png"),
     Path("normalized-sales.csv"),
     Path("monthly-sales.csv"),
@@ -104,21 +111,32 @@ def _write_ranks(path, results):
 
 
 def _render(bundle, cache, results, provenance):
-    use_temporary_cache = "MPLCONFIGDIR" not in os.environ
-    if use_temporary_cache:
-        os.environ["MPLCONFIGDIR"] = str(cache.resolve())
-    try:
-        from .report import write_reports
-
-        (bundle / "pdf").mkdir(parents=True)
-        write_reports(results, provenance, bundle / "pdf", bundle / "seasonal-profile.png")
-    finally:
+    # Matplotlib configuration and rendering state are process-wide.
+    with _RENDER_LOCK:
+        use_temporary_cache = "MPLCONFIGDIR" not in os.environ
         if use_temporary_cache:
-            del os.environ["MPLCONFIGDIR"]
+            os.environ["MPLCONFIGDIR"] = str(cache.resolve())
+        try:
+            from .report import write_reports
+
+            (bundle / "pdf").mkdir(parents=True)
+            write_reports(results, provenance, bundle / "pdf", bundle / "seasonal-profile.png")
+        finally:
+            if use_temporary_cache:
+                del os.environ["MPLCONFIGDIR"]
 
 
-def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD):
-    dataset = load_snapshot(SNAPSHOT_DIRECTORY) if snapshot else load_live()
+def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD, *, save_source_zip=False):
+    archive = None
+    if snapshot:
+        dataset = load_snapshot(SNAPSHOT_DIRECTORY)
+    elif save_source_zip:
+        dataset, archive = load_live_with_archive()
+        if sha256(archive).hexdigest() != dataset.provenance["source_zip_sha256"]:
+            raise ValueError("Source archive checksum does not match its provenance")
+    else:
+        dataset = load_live()
+    expected_files = REPORT_FILES if archive is None else (*REPORT_FILES, SOURCE_ARCHIVE_FILE)
     results = analyze(dataset.sales)
     shares = {series: annual_budget_shares(result.monthly_profile)
               for series, result in results.items()}
@@ -140,7 +158,11 @@ def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD):
             json.dumps(dataset.provenance, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        for relative_path in REPORT_FILES:
+        (bundle / "pdf/chart-data.html").write_bytes(render_chart_html(bundle).encode("utf-8"))
+        copyfile(bundle / "annual-budget.csv", bundle / "pdf/annual-budget.csv")
+        if archive is not None:
+            (bundle / SOURCE_ARCHIVE_FILE).write_bytes(archive)
+        for relative_path in expected_files:
             artifact = bundle / relative_path
             if not artifact.is_file() or artifact.stat().st_size == 0:
                 raise ValueError(f"Missing or empty report artifact: {relative_path}")
@@ -160,7 +182,7 @@ def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD):
 
     print(f"Processed {dataset.provenance['observations']} observations ({dataset.provenance['source']}).")
     print(f"  {latest}")
-    for relative_path in REPORT_FILES:
+    for relative_path in expected_files:
         print(f"  {generation / relative_path}")
 
 
@@ -169,6 +191,10 @@ def main(argv=None):
     parser.add_argument(
         "--snapshot", action="store_true",
         help="Use the included release snapshot instead of requesting the live table.",
+    )
+    parser.add_argument(
+        "--save-source-zip", action="store_true",
+        help="Save the exact source-archive.zip used for a live build.",
     )
     parser.add_argument(
         "--output-dir", type=Path, default=Path("output"),
@@ -181,8 +207,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.annual_budget_cad < 0:
         parser.error("--annual-budget-cad must be nonnegative")
+    if args.snapshot and args.save_source_zip:
+        parser.error("--save-source-zip requires a live run")
     try:
-        _build(args.output_dir, args.snapshot, args.annual_budget_cad)
+        _build(args.output_dir, args.snapshot, args.annual_budget_cad, save_source_zip=args.save_source_zip)
     except (OSError, ValueError) as error:
         print(f"Report build failed: {error}", file=sys.stderr)
         return 1

@@ -27,6 +27,11 @@ def _text(page):
     return " ".join(page.extract_text().split())
 
 
+def _link_targets(page):
+    actions = [annotation.get_object().get("/A", {}) for annotation in page.get("/Annots", [])]
+    return {action["/URI"] for action in actions if "/URI" in action}
+
+
 def test_flat_series_reports_all_months_instead_of_one_twice(tmp_path):
     report, summary = _render(tmp_path, [90, 110] + [100] * 10,
                               alternate_sales=[110, 90] + [100] * 10)
@@ -53,6 +58,9 @@ def test_tied_extrema_appear_in_cover_table_and_brief(tmp_path):
     assert "individual month stress tests" in _text(report.pages[4])
     assert "sum of all 12" in _text(report.pages[4])
     assert "Preliminary: 2. Revised: 1." in _text(report.pages[5])
+    for figure in (1, 2, 3):
+        assert f"chart-data.html#figure-{figure}" in _link_targets(report.pages[figure])
+    assert "annual-budget.csv" in _link_targets(report.pages[4])
 
 
 def test_worked_scenario_uses_the_unrounded_index_in_both_pdfs(tmp_path):
@@ -67,3 +75,9 @@ def test_worked_scenario_uses_the_unrounded_index_in_both_pdfs(tmp_path):
     assert "January" in one_page and "$80,000" in one_page
     assert "CAD $73,350 in nominal sales" in one_page
     assert "card settlement" in one_page
+    assert "20% cash and 80% card with a 2% card fee" in one_page
+    assert "expected receipts" in one_page.lower()
+    assert "CAD $14,670 during the sales month" in one_page
+    assert "Assume all card sales settle on day 2 of the next month" in one_page
+    assert "CAD $57,506 at card settlement" in one_page
+    assert "opening cash and subtract dated outflows" in one_page

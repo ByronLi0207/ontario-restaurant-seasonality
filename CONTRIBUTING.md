@@ -1,6 +1,6 @@
 # Contributing
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Python 3.9 through 3.13. From the repository root, run the checks used by CI:
+Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Python 3.9 through 3.13. From the repository root, run the checks used by CI:
 
 ```sh
 uv sync --locked
@@ -41,9 +41,9 @@ PY
 
 ## Refresh the release data
 
-1. Run `uv run --locked python -m data_report --output-dir output/live`. Read `output/live/latest.json` and open the generation it names.
-2. Copy that generation's `normalized-sales.csv` to `data/ontario_restaurant_sales_2022_2025.csv` and its `provenance.json` to `data/snapshot.json` as a pair. Copy the CSV as bytes to preserve the SHA-256. Save the exact upstream ZIP under `data/archive/` using the retrieval date in its filename, then verify the extraction. The live download URL in the metadata serves the current archive.
-3. Run `uv run --locked python -m data_report --snapshot --output-dir output/release`. From the generation named in `output/release/latest.json`, copy the two PDFs, preview PNG, monthly sales CSV, profile CSV, ranks CSV, annual budget CSV, and provenance JSON to `examples/`, using their filenames without the generation directories. Run `uv run --locked python scripts/chart_data.py output/release` to regenerate the Markdown chart companion.
+1. Run `uv run --locked python -m data_report --save-source-zip --output-dir output/live`. Read `output/live/latest.json` and open the generation it names.
+2. Copy that generation's `normalized-sales.csv` to `data/ontario_restaurant_sales_2022_2025.csv` and its `provenance.json` to `data/snapshot.json`. Copy `source-archive.zip` from that same generation to `data/archive/21100019-eng-YYYY-MM-DD.zip`, using the provenance retrieval date. Preserve the files' bytes and run the extraction check above to verify both digests and the normalized data.
+3. Run `uv run --locked python -m data_report --snapshot --output-dir output/release`. From the generation named in `output/release/latest.json`, copy the two PDFs, their HTML chart companion, preview PNG, monthly sales CSV, profile CSV, ranks CSV, annual budget CSV, and provenance JSON to `examples/`, using their filenames without the generation directories. Run `uv run --locked python scripts/chart_data.py output/release` to regenerate the Markdown chart companion.
 4. Update the retrieval date, source quality, publication symbols, headline results, omission table, and archive links in the README and data notes. Run the tests and public scan on the release generation. The tests compare the public figures and omission table with the snapshot exports.
 
 Use the bundled data slice for routine tests. Report download failures with the source URL, error, and Python version. When changing the analysis, include a small input with known expected results and explain how the change affects interpretation. Preserve source attribution on distributed data and derived reports.

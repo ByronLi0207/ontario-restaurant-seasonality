@@ -1,12 +1,12 @@
 # Ontario Restaurant Sales Seasonality
 
-A reproducible analysis of Ontario restaurant seasonality using the median of each calendar month's within-year sales indices.
+Choose which months to stress-test in an Ontario restaurant budget using the median of each calendar month's within-year sales indices.
 
-Page 5 of the [full report](examples/ontario-restaurant-seasonality.pdf) works through two individual-month scenarios for a CAD $80,000 monthly sales baseline. The [one-page brief](examples/summary.pdf) shows one full-service scenario and explains how to use collection and card-settlement dates for a cash plan. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
+The [one-page brief](examples/summary.pdf) shows a full-service February sales and receipt scenario. The [generated annual budget sample](examples/annual-budget.csv) allocates a full year by month. Page 5 of the [full report](examples/ontario-restaurant-seasonality.pdf) works through two individual-month scenarios. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
 
 ![Median within-year monthly sales indices for two Ontario restaurant formats. December leads for full service. July and August are nearly tied for limited service. The chart data are linked below.](examples/seasonal-profile.png)
 
-In the release snapshot retrieved on December 1, 2026, February had the lowest median monthly index for both formats (82.8 for full-service and 83.7 for limited-service, where 100 is the same year's average month). December led the full-service monthly index (113.9). For limited-service, July had the highest median nominal monthly sales in dollars. August had the highest median monthly index (108.3), just 0.24 index points ahead of July. Leaving out 2025 moves the limited-service monthly-index peak to July and the full-service monthly-index low to January.
+In the release snapshot retrieved on December 1, 2026, February had the lowest median monthly index for both formats (82.8 for full-service and 83.7 for limited-service, where 100 is the same year's average month). Each calendar-month median uses four values, one from each study year. December led the full-service monthly index (113.9). For limited-service, July had the highest median nominal monthly sales in dollars. August had the highest median monthly index (108.3), just 0.24 index points ahead of July. Leaving out 2025 moves the limited-service monthly-index peak to July and the full-service monthly-index low to January.
 
 | Year | Limited-service monthly-index leader in that year | Median monthly-index leader after omitting that year |
 | --- | --- | --- |
@@ -26,19 +26,21 @@ January had the lowest median per-calendar-day index for both formats (82.6 for 
 
 ## Installation and quick start
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Python 3.9 through 3.13. Rebuild the release examples from the bundled snapshot with one command from the repository root:
+Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Python 3.9 through 3.13. Rebuild the PDF, chart, CSV, and provenance outputs from the bundled snapshot with one command from the repository root:
 
 ```sh
 uv run --locked python -m data_report --snapshot
 ```
 
-The first run installs the locked dependencies. Snapshot builds use the included data slice.
+The first run installs the locked dependencies. The HTML chart companion and budget CSV are included beside the PDFs so the PDF links can be opened with the files together. To refresh the separate Markdown chart companion in `examples/`, follow the [contributor refresh steps](CONTRIBUTING.md#refresh-the-release-data).
 
 ## Allocate a fixed annual sales budget
 
-The [editable annual budget example](examples/annual-budget.csv) allocates CAD $960,000 across 12 months for each restaurant format. Each month's share is its median monthly index divided by the sum of that format's 12 monthly medians. The budget uses exact shares, assigns any leftover whole dollars by largest fractional remainder, and breaks exact ties by calendar order. The 12 dollar amounts sum to the chosen annual total for each format.
+The [annual budget CSV](examples/annual-budget.csv) is a static export that allocates CAD $960,000 across 12 months for each restaurant format. It displays rounded shares. The command uses exact shares, assigns leftover whole dollars by largest fractional remainder, and breaks exact ties by calendar order. The 12 dollar amounts sum to the chosen annual total for each format.
 
-To use another whole-dollar annual total, change the amount in this command:
+For full-service February, applying the index to a CAD $80,000 monthly baseline gives a standalone stress case of CAD $66,212. The fixed annual plan allocates CAD $65,995 to February because its share uses the sum of all 12 median indices as the denominator.
+
+To regenerate the CSV allocations, set a whole-dollar annual amount in the command below. Both PDFs use the illustrative CAD $80,000 monthly baseline.
 
 ```sh
 uv run --locked python -m data_report --snapshot --annual-budget-cad 780000
@@ -54,14 +56,24 @@ uv run --locked python -m data_report
 
 The live download requires internet access. Both modes run without a Statistics Canada account, API key, or GPU.
 
+To retain the exact ZIP consumed by the same live build, add `--save-source-zip`:
+
+```sh
+uv run --locked python -m data_report --save-source-zip
+```
+
+The generation contains `source-archive.zip`, whose SHA-256 is recorded in `provenance.json`.
+
 ## Generated files
 
-Each successful build writes a complete generation under `output/runs/<id>/` and prints its location. Open `output/latest.json` and resolve the `generation` path relative to `output/` to find the latest complete set. The pointer updates after all nine files are ready. Earlier generations remain available for comparison.
+Each successful build writes a complete generation under `output/runs/<id>/` and prints its location. Open `output/latest.json` and resolve the `generation` path relative to `output/` to find the latest complete set. The pointer updates after all files are ready. Earlier generations remain available for comparison.
 
 | File within a generation | Contents |
 | --- | --- |
 | `pdf/ontario-restaurant-seasonality.pdf` | Full report with section bookmarks |
 | `pdf/summary.pdf` | One-page brief for a general audience |
+| `pdf/chart-data.html` | Linked text and tables for the three PDF charts |
+| `pdf/annual-budget.csv` | Copy of the annual budget for the full report's link |
 | `seasonal-profile.png` | Monthly comparison chart |
 | `normalized-sales.csv` | Exact normalized input used for the build |
 | `monthly-sales.csv` | Nominal sales estimates, both indices, quality grade, and publication symbol |
@@ -69,6 +81,7 @@ Each successful build writes a complete generation under `output/runs/<id>/` and
 | `seasonal-ranks.csv` | Lowest and highest months for each year and each omitted-year comparison |
 | `annual-budget.csv` | Monthly shares and whole-dollar allocations for each format |
 | `provenance.json` | Input source, retrieval date, separate quality and publication symbol counts, and SHA-256 hashes |
+| `source-archive.zip` | Exact upstream bytes, included with `--save-source-zip` on a live build |
 
 Use `--output-dir PATH` to send the generated files to another directory.
 

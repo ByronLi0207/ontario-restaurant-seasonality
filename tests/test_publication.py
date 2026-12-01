@@ -1,7 +1,8 @@
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from types import ModuleType
 
 import pytest
@@ -18,6 +19,8 @@ def _check_generation(generation, marker):
     files = {path.relative_to(generation) for path in generation.rglob("*") if path.is_file()}
     assert files == set(cli.REPORT_FILES)
     assert (generation / "pdf/summary.pdf").read_text(encoding="utf-8") == marker
+    assert (generation / "pdf/annual-budget.csv").read_bytes() == (generation / "annual-budget.csv").read_bytes()
+    assert 'id="figure-3"' in (generation / "pdf/chart-data.html").read_text(encoding="utf-8")
 
 
 @pytest.fixture
@@ -94,6 +97,20 @@ def test_pointer_write_failure_keeps_previous_generation(tmp_path, renderer, mon
     assert not list(tmp_path.glob(".build-*"))
 
 
+def test_archive_checksum_mismatch_keeps_previous_generation(tmp_path, renderer, monkeypatch, capsys):
+    cli._build(tmp_path, snapshot=True)
+    first = _latest(tmp_path)
+    dataset = cli.load_snapshot(cli.SNAPSHOT_DIRECTORY)
+    monkeypatch.setattr(cli, "load_live_with_archive", lambda: (dataset, b"different archive"))
+
+    assert cli.main(["--save-source-zip", "--output-dir", str(tmp_path)]) == 1
+    assert "Source archive checksum" in capsys.readouterr().err
+    assert _latest(tmp_path) == first
+    _check_generation(first, "first")
+    assert list((tmp_path / "runs").iterdir()) == [first]
+    assert not list(tmp_path.glob(".build-*"))
+
+
 def test_concurrent_writers_publish_only_complete_generations(tmp_path, renderer, monkeypatch):
     replace = cli.os.replace
     waiting = Barrier(2, timeout=5)
@@ -116,3 +133,44 @@ def test_concurrent_writers_publish_only_complete_generations(tmp_path, renderer
     assert _latest(tmp_path) in generations
     for generation in generations:
         _check_generation(generation, "first")
+
+
+def test_concurrent_renders_keep_each_temporary_matplotlib_scope(tmp_path, renderer, monkeypatch):
+    monkeypatch.delenv("MPLCONFIGDIR")
+    first_rendering = Event()
+    second_requested = Event()
+    second_rendering = Event()
+    finish_first = Event()
+    observed = {}
+
+    def write_reports(results, provenance, pdf_dir, preview):
+        name = pdf_dir.parent.name
+        observed[name] = os.environ["MPLCONFIGDIR"]
+        if name == "first":
+            first_rendering.set()
+            assert finish_first.wait(timeout=10)
+        else:
+            second_rendering.set()
+
+    def render_second():
+        second_requested.set()
+        cli._render(tmp_path / "second", tmp_path / "second-cache", {}, {})
+
+    monkeypatch.setattr(renderer, "write_reports", write_reports)
+    with ThreadPoolExecutor(max_workers=2) as writers:
+        first = writers.submit(cli._render, tmp_path / "first", tmp_path / "first-cache", {}, {})
+        assert first_rendering.wait(timeout=10)
+        second = writers.submit(render_second)
+        try:
+            assert second_requested.wait(timeout=10)
+            second_rendering.wait(timeout=0.2)
+        finally:
+            finish_first.set()
+        first.result(timeout=10)
+        second.result(timeout=10)
+
+    assert observed == {
+        "first": str((tmp_path / "first-cache").resolve()),
+        "second": str((tmp_path / "second-cache").resolve()),
+    }
+    assert "MPLCONFIGDIR" not in os.environ

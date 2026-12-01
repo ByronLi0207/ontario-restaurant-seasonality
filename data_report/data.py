@@ -193,9 +193,16 @@ def dataset_from_archive(payload: bytes, retrieved_on: date) -> Dataset:
     return _build_dataset(observations, "live download", retrieved_on, sha256(payload).hexdigest())
 
 
-def load_live() -> Dataset:
+def load_live_with_archive() -> tuple[Dataset, bytes]:
+    """Download once and return the parsed dataset and exact source bytes."""
     archive = download_archive()
-    return dataset_from_archive(archive, datetime.now(timezone.utc).date())
+    dataset = dataset_from_archive(archive, datetime.now(timezone.utc).date())
+    return dataset, archive
+
+
+def load_live() -> Dataset:
+    dataset, _ = load_live_with_archive()
+    return dataset
 
 
 def load_snapshot(directory: Path) -> Dataset:
