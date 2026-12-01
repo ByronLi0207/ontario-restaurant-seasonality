@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import re
+import zlib
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -186,7 +187,7 @@ def dataset_from_archive(payload: bytes, retrieved_on: date) -> Dataset:
             with archive.open(matches[0]) as member:
                 with io.TextIOWrapper(member, encoding="utf-8-sig", newline="") as stream:
                     observations = _read_source(stream)
-    except (BadZipFile, EOFError, csv.Error, UnicodeDecodeError, NotImplementedError) as error:
+    except (BadZipFile, EOFError, csv.Error, UnicodeDecodeError, NotImplementedError, zlib.error) as error:
         raise ValueError(
             "Could not read the Statistics Canada CSV archive. Retry or use --snapshot."
         ) from error

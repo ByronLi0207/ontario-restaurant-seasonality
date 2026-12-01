@@ -3,4 +3,6 @@
 data/ontario_restaurant_sales_2022_2025.csv text eol=lf
 data/archive/*.zip binary
 examples/*.csv text eol=lf
+examples/*.xlsx binary
+examples/*.zip binary
 examples/provenance.json text eol=lf

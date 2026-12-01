@@ -97,7 +97,7 @@ def pdf_text(data):
 
 
 def zip_text(data):
-    """Read bounded UTF-8 member text, names, and comments without extraction."""
+    """Scan bounded member content, names, and comments without extraction."""
     if len(data) > MAX_ZIP_BYTES:
         raise ValueError("ZIP archive exceeds the scan limit")
     try:
@@ -113,14 +113,14 @@ def zip_text(data):
                 chunks.extend((
                     member.orig_filename,
                     member.comment.decode("utf-8-sig"),
-                    archive.read(member).decode("utf-8-sig"),
+                    public_text(member.orig_filename, archive.read(member), allow_archive=False),
                 ))
     except (BadZipFile, EOFError, RuntimeError, zlib.error) as error:
         raise ValueError("Could not scan ZIP contents") from error
     return "\n".join(chunks)
 
 
-def public_text(filename, data):
+def public_text(filename, data, *, allow_archive=True):
     suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
         return pdf_text(data)
@@ -128,7 +128,9 @@ def public_text(filename, data):
         with Image.open(BytesIO(data)) as image:
             image.verify()
             return "\n".join(value for value in image.info.values() if isinstance(value, str))
-    if suffix == ".zip":
+    if suffix in {".zip", ".xlsx"}:
+        if not allow_archive:
+            raise ValueError("Nested archives are outside the scan format")
         return zip_text(data)
     return data.decode("utf-8-sig")
 

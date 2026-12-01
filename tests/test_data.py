@@ -8,7 +8,7 @@ from hashlib import sha256
 from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
@@ -101,6 +101,22 @@ def test_incomplete_download_exits_cleanly(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(data, "urlopen", lambda request, timeout: Response())
     assert main(["--output-dir", str(tmp_path)]) == 1
     assert "--snapshot" in capsys.readouterr().err
+    assert not (tmp_path / "latest.json").exists()
+
+
+def test_damaged_deflate_stream_exits_with_snapshot_guidance(monkeypatch, tmp_path, capsys):
+    name = "21100019.csv"
+    payload = io.BytesIO()
+    with ZipFile(payload, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr(name, b"REF_DATE,VALUE\n2022-01,100\n")
+
+    damaged = bytearray(payload.getvalue())
+    # Set the first block type to reserved 3 while keeping the ZIP directory intact.
+    damaged[30 + len(name)] = 0x07
+    monkeypatch.setattr(data, "download_archive", lambda: bytes(damaged))
+
+    assert main(["--output-dir", str(tmp_path)]) == 1
+    assert "Retry or use --snapshot" in capsys.readouterr().err
     assert not (tmp_path / "latest.json").exists()
 
 

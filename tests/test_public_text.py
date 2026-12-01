@@ -150,6 +150,37 @@ def test_clean_zip_is_scanned_as_text(repository):
     assert "0 unreadable files" in result.stdout
 
 
+def test_report_bundle_scans_pdf_metadata_and_image_metadata(repository):
+    pdf_contents = BytesIO()
+    writer = PdfWriter(clone_from=PdfReader(ROOT / "examples/summary.pdf"))
+    writer.add_metadata({"/Author": OTHER_EMAIL})
+    writer.write(pdf_contents)
+    image_contents = BytesIO()
+    image_metadata = PngImagePlugin.PngInfo()
+    image_metadata.add_text("Comment", FAKE_TOKEN)
+    Image.new("RGB", (8, 8), "white").save(image_contents, format="PNG", pnginfo=image_metadata)
+    with ZipFile(repository / "report.zip", "w", ZIP_DEFLATED) as archive:
+        archive.writestr("brief.pdf", pdf_contents.getvalue())
+        archive.writestr("preview.png", image_contents.getvalue())
+
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "1 credential matches" in result.stdout
+    assert "1 unexpected email matches" in result.stdout
+    assert "0 unreadable files" in result.stdout
+    assert OTHER_EMAIL not in result.stdout + result.stderr
+
+
+def test_workbook_xml_is_scanned_without_extracting_members(repository):
+    with ZipFile(repository / "budget.xlsx", "w", ZIP_DEFLATED) as archive:
+        archive.writestr("xl/sharedStrings.xml", f"<sst><si><t>{OTHER_EMAIL}</t></si></sst>")
+
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "1 unexpected email matches" in result.stdout
+    assert "0 unreadable files" in result.stdout
+
+
 def test_historical_zip_members_and_comments_are_checked_without_echo(repository):
     archive_path = repository / "table.zip"
     member = ZipInfo(f"{OTHER_EMAIL}.csv")
