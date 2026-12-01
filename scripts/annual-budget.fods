@@ -744,7 +744,8 @@
     <table:table-column table:style-name="co6" table:default-cell-style-name="ce1"/>
     <table:table-column table:style-name="co7" table:default-cell-style-name="ce1"/>
     <table:table-column table:style-name="co8" table:default-cell-style-name="ce1"/>
-    <table:table-column table:style-name="co9" table:number-columns-repeated="16374"/>
+    <table:table-column table:style-name="co8" table:visibility="collapse" table:default-cell-style-name="ce1"/>
+    <table:table-column table:style-name="co9" table:number-columns-repeated="16373"/>
     <table:table-row table:style-name="ro1">
      <table:table-cell table:number-columns-repeated="10"/>
      <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
@@ -862,7 +863,10 @@
      <table:table-cell table:style-name="ce5" office:value-type="string" calcext:value-type="string">
       <text:p>POS input check</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:style-name="ce5" office:value-type="string" calcext:value-type="string">
+      <text:p>Days open input check</text:p>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell office:value-type="string" calcext:value-type="string">
@@ -892,10 +896,13 @@
      <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G29]);[.G29];&quot;&quot;)" office:value-type="float" office:value="67061" calcext:value-type="float">
       <text:p>$67,061</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B9]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B9]));[.B9]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C9]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C9]);OR([.C9]&lt;0;[.C9]&lt;&gt;INT([.C9]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C9]&gt;DAY(DATE([.$B$6];2;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];2;0))&amp;&quot; days for this month&quot;;IF(AND([.B9]&gt;0;[.C9]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B9]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B9]));[.B9]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K9])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C9]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C9]);OR([.C9]&lt;0;[.C9]&lt;&gt;INT([.C9]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C9]&gt;DAY(DATE([.$B$6];2;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];2;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B9]);AND([.B9]&gt;0;[.C9]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell table:style-name="ce6" office:value-type="string" calcext:value-type="string">
@@ -925,10 +932,13 @@
      <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G30]);[.G30];&quot;&quot;)" office:value-type="float" office:value="65995" calcext:value-type="float">
       <text:p>$65,995</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B10]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B10]));[.B10]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C10]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C10]);OR([.C10]&lt;0;[.C10]&lt;&gt;INT([.C10]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C10]&gt;DAY(DATE([.$B$6];3;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];3;0))&amp;&quot; days for this month&quot;;IF(AND([.B10]&gt;0;[.C10]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B10]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B10]));[.B10]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K10])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C10]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C10]);OR([.C10]&lt;0;[.C10]&lt;&gt;INT([.C10]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C10]&gt;DAY(DATE([.$B$6];3;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];3;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B10]);AND([.B10]&gt;0;[.C10]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell office:value-type="string" calcext:value-type="string">
@@ -958,10 +968,13 @@
      <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G31]);[.G31];&quot;&quot;)" office:value-type="float" office:value="77195" calcext:value-type="float">
       <text:p>$77,195</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B11]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B11]));[.B11]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C11]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C11]);OR([.C11]&lt;0;[.C11]&lt;&gt;INT([.C11]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C11]&gt;DAY(DATE([.$B$6];4;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];4;0))&amp;&quot; days for this month&quot;;IF(AND([.B11]&gt;0;[.C11]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B11]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B11]));[.B11]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K11])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C11]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C11]);OR([.C11]&lt;0;[.C11]&lt;&gt;INT([.C11]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C11]&gt;DAY(DATE([.$B$6];4;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];4;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B11]);AND([.B11]&gt;0;[.C11]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell table:style-name="ce6" office:value-type="string" calcext:value-type="string">
@@ -991,10 +1004,13 @@
      <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G32]);[.G32];&quot;&quot;)" office:value-type="float" office:value="75488" calcext:value-type="float">
       <text:p>$75,488</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B12]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B12]));[.B12]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C12]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C12]);OR([.C12]&lt;0;[.C12]&lt;&gt;INT([.C12]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C12]&gt;DAY(DATE([.$B$6];5;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];5;0))&amp;&quot; days for this month&quot;;IF(AND([.B12]&gt;0;[.C12]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B12]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B12]));[.B12]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K12])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C12]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C12]);OR([.C12]&lt;0;[.C12]&lt;&gt;INT([.C12]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C12]&gt;DAY(DATE([.$B$6];5;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];5;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B12]);AND([.B12]&gt;0;[.C12]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell office:value-type="string" calcext:value-type="string">
@@ -1024,10 +1040,13 @@
      <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G33]);[.G33];&quot;&quot;)" office:value-type="float" office:value="83574" calcext:value-type="float">
       <text:p>$83,574</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B13]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B13]));[.B13]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C13]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C13]);OR([.C13]&lt;0;[.C13]&lt;&gt;INT([.C13]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C13]&gt;DAY(DATE([.$B$6];6;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];6;0))&amp;&quot; days for this month&quot;;IF(AND([.B13]&gt;0;[.C13]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B13]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B13]));[.B13]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K13])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C13]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C13]);OR([.C13]&lt;0;[.C13]&lt;&gt;INT([.C13]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C13]&gt;DAY(DATE([.$B$6];6;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];6;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B13]);AND([.B13]&gt;0;[.C13]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell table:style-name="ce6" office:value-type="string" calcext:value-type="string">
@@ -1057,10 +1076,13 @@
      <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G34]);[.G34];&quot;&quot;)" office:value-type="float" office:value="86113" calcext:value-type="float">
       <text:p>$86,113</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B14]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B14]));[.B14]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C14]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C14]);OR([.C14]&lt;0;[.C14]&lt;&gt;INT([.C14]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C14]&gt;DAY(DATE([.$B$6];7;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];7;0))&amp;&quot; days for this month&quot;;IF(AND([.B14]&gt;0;[.C14]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B14]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B14]));[.B14]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K14])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C14]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C14]);OR([.C14]&lt;0;[.C14]&lt;&gt;INT([.C14]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C14]&gt;DAY(DATE([.$B$6];7;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];7;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B14]);AND([.B14]&gt;0;[.C14]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell office:value-type="string" calcext:value-type="string">
@@ -1090,10 +1112,13 @@
      <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G35]);[.G35];&quot;&quot;)" office:value-type="float" office:value="85177" calcext:value-type="float">
       <text:p>$85,177</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B15]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B15]));[.B15]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C15]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C15]);OR([.C15]&lt;0;[.C15]&lt;&gt;INT([.C15]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C15]&gt;DAY(DATE([.$B$6];8;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];8;0))&amp;&quot; days for this month&quot;;IF(AND([.B15]&gt;0;[.C15]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B15]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B15]));[.B15]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K15])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C15]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C15]);OR([.C15]&lt;0;[.C15]&lt;&gt;INT([.C15]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C15]&gt;DAY(DATE([.$B$6];8;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];8;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B15]);AND([.B15]&gt;0;[.C15]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell table:style-name="ce6" office:value-type="string" calcext:value-type="string">
@@ -1123,10 +1148,13 @@
      <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G36]);[.G36];&quot;&quot;)" office:value-type="float" office:value="86996" calcext:value-type="float">
       <text:p>$86,996</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B16]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B16]));[.B16]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C16]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C16]);OR([.C16]&lt;0;[.C16]&lt;&gt;INT([.C16]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C16]&gt;DAY(DATE([.$B$6];9;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];9;0))&amp;&quot; days for this month&quot;;IF(AND([.B16]&gt;0;[.C16]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B16]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B16]));[.B16]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K16])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C16]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C16]);OR([.C16]&lt;0;[.C16]&lt;&gt;INT([.C16]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C16]&gt;DAY(DATE([.$B$6];9;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];9;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B16]);AND([.B16]&gt;0;[.C16]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell office:value-type="string" calcext:value-type="string">
@@ -1156,10 +1184,13 @@
      <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G37]);[.G37];&quot;&quot;)" office:value-type="float" office:value="81313" calcext:value-type="float">
       <text:p>$81,313</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B17]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B17]));[.B17]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C17]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C17]);OR([.C17]&lt;0;[.C17]&lt;&gt;INT([.C17]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C17]&gt;DAY(DATE([.$B$6];10;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];10;0))&amp;&quot; days for this month&quot;;IF(AND([.B17]&gt;0;[.C17]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B17]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B17]));[.B17]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K17])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C17]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C17]);OR([.C17]&lt;0;[.C17]&lt;&gt;INT([.C17]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C17]&gt;DAY(DATE([.$B$6];10;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];10;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B17]);AND([.B17]&gt;0;[.C17]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell table:style-name="ce6" office:value-type="string" calcext:value-type="string">
@@ -1189,10 +1220,13 @@
      <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G38]);[.G38];&quot;&quot;)" office:value-type="float" office:value="80233" calcext:value-type="float">
       <text:p>$80,233</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B18]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B18]));[.B18]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C18]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C18]);OR([.C18]&lt;0;[.C18]&lt;&gt;INT([.C18]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C18]&gt;DAY(DATE([.$B$6];11;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];11;0))&amp;&quot; days for this month&quot;;IF(AND([.B18]&gt;0;[.C18]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B18]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B18]));[.B18]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K18])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C18]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C18]);OR([.C18]&lt;0;[.C18]&lt;&gt;INT([.C18]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C18]&gt;DAY(DATE([.$B$6];11;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];11;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B18]);AND([.B18]&gt;0;[.C18]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell office:value-type="string" calcext:value-type="string">
@@ -1222,10 +1256,13 @@
      <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G39]);[.G39];&quot;&quot;)" office:value-type="float" office:value="80063" calcext:value-type="float">
       <text:p>$80,063</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B19]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B19]));[.B19]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C19]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C19]);OR([.C19]&lt;0;[.C19]&lt;&gt;INT([.C19]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C19]&gt;DAY(DATE([.$B$6];12;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];12;0))&amp;&quot; days for this month&quot;;IF(AND([.B19]&gt;0;[.C19]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B19]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B19]));[.B19]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K19])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C19]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C19]);OR([.C19]&lt;0;[.C19]&lt;&gt;INT([.C19]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C19]&gt;DAY(DATE([.$B$6];12;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];12;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B19]);AND([.B19]&gt;0;[.C19]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell table:style-name="ce6" office:value-type="string" calcext:value-type="string">
@@ -1255,10 +1292,13 @@
      <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G40]);[.G40];&quot;&quot;)" office:value-type="float" office:value="90792" calcext:value-type="float">
       <text:p>$90,792</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B20]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B20]));[.B20]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C20]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C20]);OR([.C20]&lt;0;[.C20]&lt;&gt;INT([.C20]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C20]&gt;DAY(DATE([.$B$6];13;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];13;0))&amp;&quot; days for this month&quot;;IF(AND([.B20]&gt;0;[.C20]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
+     <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B20]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B20]));[.B20]&lt;0);&quot;Enter nonnegative POS sales&quot;;[.K20])));&quot;Check POS inputs&quot;)">
       <text:p/>
      </table:table-cell>
-     <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
+     <table:table-cell table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.C20]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C20]);OR([.C20]&lt;0;[.C20]&lt;&gt;INT([.C20]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C20]&gt;DAY(DATE([.$B$6];13;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];13;0))&amp;&quot; days for this month&quot;;IF(IF(ISNUMBER([.B20]);AND([.B20]&gt;0;[.C20]=0);FALSE());&quot;Positive sales with zero days open&quot;;&quot;&quot;)))));&quot;Check days open&quot;)">
+      <text:p/>
+     </table:table-cell>
+     <table:table-cell table:style-name="Default" table:number-columns-repeated="16373"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
      <table:table-cell table:style-name="ce7" office:value-type="string" calcext:value-type="string">
@@ -1267,7 +1307,7 @@
      <table:table-cell table:style-name="ce11" table:formula="of:=IF(AND(COUNT([.B9:.B20])=ROWS([.B9:.B20]);COUNTIF([.B9:.B20];&quot;&lt;0&quot;)=0);SUM([.B9:.B20]);&quot;&quot;)" office:value-type="float" office:value="969000" calcext:value-type="float">
       <text:p>$969,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce13" table:formula="of:=IF(COUNT([.C9:.C20])=12;SUM([.C9:.C20]);&quot;&quot;)" office:value-type="float" office:value="308" calcext:value-type="float">
+     <table:table-cell table:style-name="ce13" table:formula="of:=IF(COUNTBLANK([.K9:.K20])=ROWS([.K9:.K20]);SUM([.C9:.C20]);&quot;&quot;)" office:value-type="float" office:value="308" calcext:value-type="float">
       <text:p>308</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce11" table:formula="of:=IF(OR(COUNTBLANK([.J9:.J20])&lt;ROWS([.J9:.J20]);[.C21]=0);&quot;&quot;;[.B21]/[.C21])" office:value-type="float" office:value="3146.1038961039" calcext:value-type="float">

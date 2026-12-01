@@ -4,12 +4,20 @@ import argparse
 import csv
 import json
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from shutil import which
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
+
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from data_report.budget import allocate_annual_budget
+from data_report.publication import release_directory
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -28,6 +36,7 @@ def _tag(name):
 
 def benchmark_cells(source_dir):
     """Map the published profile and retrieval date to workbook source cells."""
+    source_dir = release_directory(source_dir)
     with (source_dir / "seasonal-profile.csv").open(encoding="utf-8", newline="") as file:
         rows = {(row["month"], row["series"]): row for row in csv.DictReader(file)}
     provenance = json.loads((source_dir / "provenance.json").read_text(encoding="utf-8"))
@@ -77,11 +86,57 @@ def _differences(sheet, strings, expected):
     return differences
 
 
-def check_workbook(target, expected):
+def _whole_dollars(cells, strings, address, *, formula=False):
+    cell = cells.get(address)
+    if cell is not None and (not formula or cell.find(_tag("f")) is not None):
+        try:
+            value = Fraction(_value(cell, strings))
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
+        else:
+            if value >= 0 and value.denominator == 1:
+                return int(value)
+    raise ValueError(f"Workbook cell {address} needs a saved whole-dollar value. Recalculate and save the workbook.")
+
+
+def _check_calculations(model, source, strings, expected):
+    for sheet in (model, source):
+        errors = [cell.get("r") for cell in sheet.iter(_tag("c")) if cell.get("t") == "e"]
+        if errors:
+            raise ValueError(f"Workbook contains formula errors in {', '.join(errors)}.")
+
+    cells = _source_cells(model)
+    format_name = _value(cells["D4"], strings) if "D4" in cells else None
+    weight_column = {"full service": "B", "limited service": "C"}.get((format_name or "").casefold())
+    if weight_column is None:
+        raise ValueError("Workbook format in D4 is invalid.")
+    budget = _whole_dollars(cells, strings, "B4")
+    limit = _whole_dollars(cells, strings, "G5", formula=True)
+    if budget > limit:
+        raise ValueError("Workbook budget exceeds the input limit.")
+
+    weights = {month: Fraction(expected[f"{weight_column}{month + 5}"]) for month in range(1, 13)}
+    total = sum(weights.values())
+    shares = {month: weight / total for month, weight in weights.items()}
+    planned = allocate_annual_budget(shares, budget)
+    for month, amount in planned.items():
+        cell = f"I{month + 8}"
+        if _whole_dollars(cells, strings, cell, formula=True) != amount:
+            raise ValueError(f"Workbook allocation in {cell} differs from its rounded benchmark weights.")
+    for cell, expected_value in (("G4", budget), ("I4", 0), ("I21", budget)):
+        if _whole_dollars(cells, strings, cell, formula=True) != expected_value:
+            raise ValueError(f"Workbook budget does not reconcile in {cell}.")
+
+
+def check_workbook(target, expected, *, verify_calculations=False):
     with ZipFile(target) as archive:
-        sheet = ET.fromstring(archive.read(SOURCE))
-        if _differences(sheet, _strings(archive), expected):
+        source = ET.fromstring(archive.read(SOURCE))
+        strings = _strings(archive)
+        if _differences(source, strings, expected):
             raise ValueError("Workbook benchmark differs from the exported profile. Run with --refresh.")
+        if verify_calculations:
+            model = ET.fromstring(archive.read(MODEL))
+            _check_calculations(model, source, strings, expected)
 
 
 def refresh_workbook(target, expected):
@@ -131,7 +186,12 @@ def refresh_workbook(target, expected):
     return True
 
 
-def find_libreoffice():
+def find_libreoffice(executable=None):
+    if executable is not None:
+        found = which(executable)
+        if found is None:
+            raise ValueError("The supplied LibreOffice command is not executable.")
+        return found
     executable = which("libreoffice") or which("soffice")
     mac_executable = Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
     if executable is None and mac_executable.is_file():
@@ -151,9 +211,9 @@ def _convert_to_xlsx(executable, profile, source, directory):
     return result
 
 
-def rebuild_workbook(target, expected):
+def rebuild_workbook(target, expected, *, executable=None):
     """Build a standalone XLSX from the flat OpenDocument source and benchmark exports."""
-    executable = find_libreoffice()
+    executable = find_libreoffice(executable)
     if executable is None:
         raise ValueError("--rebuild requires LibreOffice Calc (libreoffice or soffice).")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -163,32 +223,42 @@ def rebuild_workbook(target, expected):
         candidate = _convert_to_xlsx(executable, profile, TEMPLATE, staging / "initial")
         if refresh_workbook(candidate, expected):
             candidate = _convert_to_xlsx(executable, profile, candidate, staging / "recalculated")
-        check_workbook(candidate, expected)
+        check_workbook(candidate, expected, verify_calculations=True)
         candidate.replace(target)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-dir", type=Path, default=EXAMPLES, help="generation or examples directory")
+    parser.add_argument("--source-dir", type=Path, default=EXAMPLES,
+                        help="release pointer root, generation, or examples directory")
     parser.add_argument("--workbook", type=Path, default=EXAMPLES / "annual-budget.xlsx")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--refresh", action="store_true", help="update benchmark cells in place")
     action.add_argument("--rebuild", action="store_true", help="build a new workbook with LibreOffice Calc")
+    parser.add_argument("--verify-calculations", action="store_true",
+                        help="check saved formula values and budget reconciliation")
+    parser.add_argument("--libreoffice", help="path or command for the LibreOffice executable used by --rebuild")
     args = parser.parse_args()
+    if args.verify_calculations and args.refresh:
+        parser.error("run --verify-calculations after recalculating and saving the refreshed workbook")
+    if args.libreoffice and not args.rebuild:
+        parser.error("--libreoffice requires --rebuild")
     try:
         expected = benchmark_cells(args.source_dir)
         if args.rebuild:
-            rebuild_workbook(args.workbook, expected)
+            rebuild_workbook(args.workbook, expected, executable=args.libreoffice)
             print(f"Rebuilt {args.workbook} from the source layout and exported profile.")
             return
         changed = args.refresh and refresh_workbook(args.workbook, expected)
-        check_workbook(args.workbook, expected)
+        check_workbook(args.workbook, expected, verify_calculations=args.verify_calculations)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
     if changed:
         print("Updated the benchmark. Open and save in a spreadsheet app to refresh formula values.")
     else:
         print("Verified the workbook benchmark against the exported profile.")
+        if args.verify_calculations:
+            print("Verified the saved workbook calculations and budget reconciliation.")
 
 
 if __name__ == "__main__":

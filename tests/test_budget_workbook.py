@@ -91,7 +91,7 @@ def office_recalculation(libreoffice, tmp_path):
 
 
 def test_workbook_matches_published_benchmark_and_default_budget():
-    check_workbook(WORKBOOK, benchmark_cells(EXAMPLES))
+    check_workbook(WORKBOOK, benchmark_cells(EXAMPLES), verify_calculations=True)
     cells = _sheet_cells(WORKBOOK, 1)
     values = _values(WORKBOOK)
     assert values["B4"] == "960000"
@@ -110,6 +110,46 @@ def test_workbook_matches_published_benchmark_and_default_budget():
     ] == expected
     assert all(cells[f"I{row}"].find("sheet:f", NS) is not None for row in range(9, 21))
     assert all(cells[f"B{row}"].find("sheet:f", NS) is None for row in range(9, 21))
+
+
+def test_workbook_reads_benchmarks_from_a_release_pointer(tmp_path):
+    generation = tmp_path / "runs" / "report"
+    generation.mkdir(parents=True)
+    for name in ("seasonal-profile.csv", "provenance.json"):
+        copyfile(EXAMPLES / name, generation / name)
+    (tmp_path / "latest.json").write_text('{"generation":"runs/report"}', encoding="utf-8")
+    assert benchmark_cells(tmp_path) == benchmark_cells(EXAMPLES)
+
+
+@pytest.mark.parametrize("problem, message", [
+    ("error", "formula errors in I9"),
+    ("shifted", "allocation in I9 differs"),
+    ("missing", "I9 needs a saved whole-dollar value"),
+])
+def test_workbook_audit_detects_invalid_calculations(tmp_path, problem, message):
+    target = tmp_path / WORKBOOK.name
+    with ZipFile(WORKBOOK) as source, ZipFile(target, "w") as workbook:
+        for member in source.infolist():
+            content = source.read(member)
+            if member.filename == "xl/worksheets/sheet1.xml":
+                sheet = ET.fromstring(content)
+                cells = {cell.attrib["r"]: cell for cell in sheet.findall(".//sheet:c", NS)}
+                first, second = cells["I9"], cells["I10"]
+                if problem == "error":
+                    first.set("t", "e")
+                    first.find("sheet:v", NS).text = "#VALUE!"
+                elif problem == "shifted":
+                    # Preserve the annual sum to make sure the audit checks each month.
+                    for cell, delta in ((first, 1), (second, -1)):
+                        node = cell.find("sheet:v", NS)
+                        node.text = str(int(node.text) + delta)
+                else:
+                    first.remove(first.find("sheet:v", NS))
+                content = ET.tostring(sheet, encoding="utf-8", xml_declaration=True)
+            workbook.writestr(member, content)
+
+    with pytest.raises(ValueError, match=message):
+        check_workbook(target, benchmark_cells(EXAMPLES), verify_calculations=True)
 
 
 def test_workbook_validates_budget_format_and_days_open():
@@ -173,13 +213,18 @@ def test_office_flags_pasted_days_and_recalculates_leap_years(office_recalculati
                     "C14": 0, "C15": 0.5, "C16": "unknown", "C17": None,
                     "C18": -1, "C19": 30, "C20": 31},
         "invalid_year": {"B6": "unknown"},
+        "missing_year": {"B6": None},
+        "closed_with_sales": {"C10": 0},
+        "closed_without_sales": {"B10": 0, "C10": 0},
     })
     for name in ("nonleap", "century"):
         assert outputs[name]["J10"] == "Max 28 days for this month"
+        assert not outputs[name]["C21"]
         assert not outputs[name]["D10"]
         assert not outputs[name]["D21"]
     leap = outputs["leap"]
     assert not leap["J10"]
+    assert leap["C21"] == "314"
     assert float(leap["D10"]) == pytest.approx(62100 / 29)
     assert float(leap["D21"]) > 0
 
@@ -190,12 +235,20 @@ def test_office_flags_pasted_days_and_recalculates_leap_years(office_recalculati
     for row in (15, 16, 18):
         assert invalid[f"J{row}"] == "Enter whole days of zero or more"
     assert invalid["J17"] == "Enter days open"
+    assert not invalid["C21"]
     for row in (10, 12, 13, 14, 15, 16, 17, 18, 21):
         assert not invalid[f"D{row}"]
     for row in (14, 19, 20):
         assert not invalid[f"J{row}"]
-    assert not outputs["invalid_year"]["D9"]
-    assert outputs["invalid_year"]["J9"] == "Check the POS record year"
+    for name in ("invalid_year", "missing_year"):
+        assert not outputs[name]["C21"]
+        assert not outputs[name]["D9"]
+        assert outputs[name]["J9"] == "Check the POS record year"
+    assert outputs["closed_with_sales"]["J10"] == "Positive sales with zero days open"
+    assert not outputs["closed_with_sales"]["C21"]
+    assert not outputs["closed_without_sales"]["J10"]
+    assert outputs["closed_without_sales"]["C21"] == "285"
+    assert float(outputs["closed_without_sales"]["D21"]) == pytest.approx(906900 / 285)
     assert invalid["B21"] == "885800"
     assert invalid["E21"] == "1"
 
@@ -215,6 +268,7 @@ def test_office_withholds_all_pos_shares_after_an_invalid_sale_paste(office_reca
     ):
         cells = outputs[name]
         assert cells["J9"] == message
+        assert cells["C21"] == "308"
         for address in ("B21", "D9", "D21", "E21"):
             assert not cells[address]
         for row in range(9, 21):
@@ -296,9 +350,9 @@ def test_rebuild_creates_workbook_from_layout_and_updated_benchmark(tmp_path, li
     benchmark["A3"] = "Seasonal profile for 2022-2025. Data retrieved 2026-12-02 (UTC)."
     benchmark["D6"] += 1
 
-    rebuild_workbook(target, benchmark)
+    rebuild_workbook(target, benchmark, executable=libreoffice)
 
-    check_workbook(target, benchmark)
+    check_workbook(target, benchmark, verify_calculations=True)
     cells = _values(target)
     assert cells["B6"] == "2025"
     assert float(cells["H9"]) == pytest.approx(float(benchmark["D6"]))
