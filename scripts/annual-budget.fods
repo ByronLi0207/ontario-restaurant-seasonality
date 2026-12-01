@@ -1257,7 +1257,7 @@
      <table:table-cell table:style-name="ce13" table:formula="of:=IF(COUNT([.C9:.C20])=12;SUM([.C9:.C20]);&quot;&quot;)" office:value-type="float" office:value="308" calcext:value-type="float">
       <text:p>308</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce11" table:formula="of:=IF(OR(COUNTIF([.J9:.J20];&quot;?*&quot;)&gt;0;[.C21]=0);&quot;&quot;;[.B21]/[.C21])" office:value-type="float" office:value="3146.1038961039" calcext:value-type="float">
+     <table:table-cell table:style-name="ce11" table:formula="of:=IF(OR(COUNTBLANK([.J9:.J20])&lt;ROWS([.J9:.J20]);[.C21]=0);&quot;&quot;;[.B21]/[.C21])" office:value-type="float" office:value="3146.1038961039" calcext:value-type="float">
       <text:p>$3,146</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce21" table:formula="of:=IF(OR([.B21]=&quot;&quot;;[.B21]=0);&quot;&quot;;SUM([.E9:.E20]))" office:value-type="percentage" office:value="1" calcext:value-type="percentage">
