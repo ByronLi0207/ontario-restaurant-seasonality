@@ -33,7 +33,7 @@ def git(repo, *args):
 
 
 def commit(repo, message, email=APPROVED_EMAIL):
-    git(repo, "-c", "user.name=ByronLi0207", "-c", f"user.email={email}",
+    git(repo, "-c", "user.name={{AUTHOR}}", "-c", f"user.email={email}",
         "commit", "--no-gpg-sign", "-qm", message)
 
 
@@ -44,7 +44,7 @@ def scan(repo, *args):
 
 
 def test_public_placeholders_and_approved_identity_pass(repository):
-    (repository / "README.md").write_text("By ByronLi0207", encoding="utf-8")
+    (repository / "README.md").write_text("By {{AUTHOR}}", encoding="utf-8")
     git(repository, "add", "README.md")
     commit(repository, "Add public note")
 
