@@ -112,11 +112,19 @@ def test_workbook_matches_published_benchmark_and_default_budget():
     assert all(cells[f"B{row}"].find("sheet:f", NS) is None for row in range(9, 21))
 
 
-def test_workbook_validates_days_open_using_the_record_year():
+def test_workbook_validates_budget_format_and_days_open():
     with ZipFile(WORKBOOK) as workbook:
         root = ET.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
     checks = {rule.attrib["sqref"]: rule
               for rule in root.findall("sheet:dataValidations/sheet:dataValidation", NS)}
+    for address in ("B4", "D4"):
+        rule = checks[address]
+        assert rule.attrib["showErrorMessage"] in {"1", "true"}
+        assert rule.attrib["errorStyle"] == "stop"
+        assert rule.attrib["error"]
+    assert checks["B4"].findtext("sheet:formula2", namespaces=NS) == "$G$5"
+    assert checks["D4"].findtext("sheet:formula1", namespaces=NS) == '"Full service,Limited service"'
+
     year = checks["B6"]
     assert year.findtext("sheet:formula1", namespaces=NS) == "1901"
     assert year.findtext("sheet:formula2", namespaces=NS) == "9998"
@@ -188,6 +196,98 @@ def test_office_flags_pasted_days_and_recalculates_leap_years(office_recalculati
         assert not invalid[f"J{row}"]
     assert not outputs["invalid_year"]["D9"]
     assert outputs["invalid_year"]["J9"] == "Check the POS record year"
+    assert invalid["B21"] == "885800"
+    assert invalid["E21"] == "1"
+
+
+def test_office_withholds_all_pos_shares_after_an_invalid_sale_paste(office_recalculation):
+    outputs = office_recalculation({
+        "negative": {"B9": -1000},
+        "missing": {"B9": None},
+        "text": {"B9": "67200"},
+        "zero": {"B9": 0},
+        "zero_year": {f"B{row}": 0 for row in range(9, 21)},
+    })
+    for name, message in (
+        ("negative", "Enter nonnegative POS sales"),
+        ("missing", "Enter POS sales"),
+        ("text", "Enter nonnegative POS sales"),
+    ):
+        cells = outputs[name]
+        assert cells["J9"] == message
+        for address in ("B21", "D9", "D21", "E21"):
+            assert not cells[address]
+        for row in range(9, 21):
+            assert not cells[f"E{row}"]
+            assert not cells[f"G{row}"]
+        assert float(cells["D10"]) == pytest.approx(62100 / 23)
+        assert cells["F21"] == "1"
+        assert cells["I21"] == "960000"
+
+    assert not outputs["zero"]["J9"]
+    assert outputs["zero"]["E9"] == "0"
+    assert float(outputs["zero"]["G9"]) == pytest.approx(-6.98557131)
+    assert outputs["zero"]["B21"] == "901800"
+    assert outputs["zero"]["E21"] == "1"
+    assert outputs["zero_year"]["B21"] == "0"
+    assert not outputs["zero_year"]["E9"]
+    assert not outputs["zero_year"]["G9"]
+
+
+def test_office_flags_pasted_budget_and_format(office_recalculation):
+    budget_limit = int(_values(WORKBOOK)["G5"])
+    budget_error = "Enter whole dollars within the limit"
+    format_error = "Select a listed restaurant format"
+    invalid_cases = {
+        "fractional_budget": ({"B4": 960000.5}, budget_error, ""),
+        "above_limit": ({"B4": budget_limit + 1}, budget_error, ""),
+        "missing_budget": ({"B4": None}, budget_error, ""),
+        "text_budget": ({"B4": "960000"}, budget_error, ""),
+        "unsupported_format": ({"D4": "Other"}, "", format_error),
+        "missing_format": ({"D4": None}, "", format_error),
+        "both_invalid": ({"B4": -1, "D4": "Other"}, budget_error, format_error),
+    }
+    outputs = office_recalculation({
+        **{name: edits for name, (edits, _, _) in invalid_cases.items()},
+        "zero_budget": {"B4": 0},
+        "limit_budget": {"B4": budget_limit},
+    })
+    for name, (_, budget_message, format_message) in invalid_cases.items():
+        cells = outputs[name]
+        assert (cells["J4"] or "") == budget_message
+        assert (cells["J5"] or "") == format_message
+        assert cells["B21"] == "969000"
+        assert cells["E21"] == "1"
+        assert not cells["G4"]
+        assert not cells["I4"]
+        assert not cells["I21"]
+        for row in range(9, 21):
+            assert not cells[f"I{row}"]
+        for row in range(29, 41):
+            for column in "CDEFG":
+                assert not cells[f"{column}{row}"]
+        for address in ("C41", "F41", "G41"):
+            assert not cells[address]
+        if not format_message:
+            assert cells["F21"] == "1"
+            assert float(cells["H9"]) == pytest.approx(82.632481)
+            assert float(cells["G9"]) == pytest.approx(-0.05058678987616)
+        else:
+            assert not cells["F21"]
+            assert not cells["B41"]
+            for row in range(9, 21):
+                for column in "FGH":
+                    assert not cells[f"{column}{row}"]
+            for row in range(29, 41):
+                assert not cells[f"B{row}"]
+
+    for name, amount in (("zero_budget", 0), ("limit_budget", budget_limit)):
+        cells = outputs[name]
+        assert cells["G4"] == cells["I21"] == str(amount)
+        assert sum(int(cells[f"I{row}"]) for row in range(9, 21)) == amount
+        assert cells["I4"] == "0"
+        assert not cells["J4"]
+        assert not cells["J5"]
 
 
 def test_rebuild_creates_workbook_from_layout_and_updated_benchmark(tmp_path, libreoffice):

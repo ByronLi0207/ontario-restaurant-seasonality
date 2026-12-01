@@ -656,7 +656,11 @@
   <office:spreadsheet>
    <table:calculation-settings table:case-sensitive="false" table:automatic-find-labels="false" table:use-regular-expressions="false" table:use-wildcards="true" table:null-year="1950"/>
    <table:content-validations>
-    <table:content-validation table:name="val1" table:condition="of:cell-content-is-whole-number() and cell-content-is-between(0,[.$G$5])" table:allow-empty-cell="false" table:base-cell-address="&apos;Budget worksheet&apos;.B4"/>
+    <table:content-validation table:name="val1" table:condition="of:cell-content-is-whole-number() and cell-content-is-between(0,[.$G$5])" table:allow-empty-cell="false" table:base-cell-address="&apos;Budget worksheet&apos;.B4">
+     <table:error-message table:message-type="stop" table:title="Check the annual budget" table:display="true">
+      <text:p>Enter a whole number from zero to the input limit in G5.</text:p>
+     </table:error-message>
+    </table:content-validation>
     <table:content-validation table:name="val2" table:condition="of:cell-content-is-whole-number() and cell-content-is-between(1901,9998)" table:allow-empty-cell="false" table:base-cell-address="&apos;Budget worksheet&apos;.B6">
      <table:error-message table:message-type="stop" table:title="Check the POS record year" table:display="true">
       <text:p>Enter a whole year from 1901 to 9998.</text:p>
@@ -723,7 +727,11 @@
       <text:p>Enter a whole number within this month&apos;s calendar days.</text:p>
      </table:error-message>
     </table:content-validation>
-    <table:content-validation table:name="val16" table:condition="of:cell-content-is-in-list(&quot;Full service&quot;;&quot;Limited service&quot;)" table:allow-empty-cell="false" table:display-list="unsorted" table:base-cell-address="&apos;Budget worksheet&apos;.D4"/>
+    <table:content-validation table:name="val16" table:condition="of:cell-content-is-in-list(&quot;Full service&quot;;&quot;Limited service&quot;)" table:allow-empty-cell="false" table:display-list="unsorted" table:base-cell-address="&apos;Budget worksheet&apos;.D4">
+     <table:error-message table:message-type="stop" table:title="Check the restaurant format" table:display="true">
+      <text:p>Select Full service or Limited service.</text:p>
+     </table:error-message>
+    </table:content-validation>
    </table:content-validations>
    <table:table table:name="Budget worksheet" table:style-name="ta1">
     <office:forms form:automatic-focus="false" form:apply-design-mode="false"/>
@@ -772,16 +780,18 @@
      <table:table-cell table:style-name="ce4" office:value-type="string" calcext:value-type="string">
       <text:p>Allocated (CAD)</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce22" table:formula="of:=SUM([.I9:.I20])" office:value-type="float" office:value="960000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce22" table:formula="of:=IF(ISNUMBER([.I21]);[.I21];&quot;&quot;)" office:value-type="float" office:value="960000" calcext:value-type="float">
       <text:p>$960,000</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce4" office:value-type="string" calcext:value-type="string">
       <text:p>Unallocated</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce27" table:formula="of:=[.B4]-[.G4]" office:value-type="float" office:value="0" calcext:value-type="float">
+     <table:table-cell table:style-name="ce27" table:formula="of:=IF(ISNUMBER([.G4]);[.B4]-[.G4];&quot;&quot;)" office:value-type="float" office:value="0" calcext:value-type="float">
       <text:p>$0</text:p>
      </table:table-cell>
-     <table:table-cell/>
+     <table:table-cell table:style-name="ce14" table:formula="of:=IF(IFERROR(AND(ISNUMBER([.B4]);[.B4]&gt;=0;[.B4]&lt;=[.G5];[.B4]=INT([.B4]));FALSE());&quot;&quot;;&quot;Enter whole dollars within the limit&quot;)">
+      <text:p/>
+     </table:table-cell>
      <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
@@ -795,7 +805,10 @@
      <table:table-cell table:style-name="ce17" table:formula="of:=INT(9000000000000000/MAX([$&apos;Ontario data&apos;.B6:.C17]))" office:value-type="float" office:value="9516265" calcext:value-type="float">
       <text:p>$9,516,265</text:p>
      </table:table-cell>
-     <table:table-cell table:number-columns-repeated="3"/>
+     <table:table-cell table:number-columns-repeated="2"/>
+     <table:table-cell table:style-name="ce14" table:formula="of:=IF(IFERROR(OR([.D4]=&quot;Full service&quot;;[.D4]=&quot;Limited service&quot;);FALSE());&quot;&quot;;&quot;Select a listed restaurant format&quot;)">
+      <text:p/>
+     </table:table-cell>
      <table:table-cell table:style-name="Default" table:number-columns-repeated="16374"/>
     </table:table-row>
     <table:table-row table:style-name="ro1">
@@ -867,16 +880,16 @@
      <table:table-cell table:style-name="ce19" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B9]/[.$B$21])" office:value-type="percentage" office:value="0.0693498452012384" calcext:value-type="percentage">
       <text:p>6.9%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce19" table:formula="of:=[.B29]/[.$B$41]" office:value-type="percentage" office:value="0.0698557131" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce19" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B29]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0698557131" calcext:value-type="percentage">
       <text:p>7.0%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce23" table:formula="of:=IF([.E9]=&quot;&quot;;&quot;&quot;;100*([.E9]-[.F9]))" office:value-type="float" office:value="-0.05058678987616" calcext:value-type="float">
+     <table:table-cell table:style-name="ce23" table:formula="of:=IF(AND(ISNUMBER([.E9]);ISNUMBER([.F9]));100*([.E9]-[.F9]);&quot;&quot;)" office:value-type="float" office:value="-0.05058678987616" calcext:value-type="float">
       <text:p>-0.1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D6];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E6];NA()))" office:value-type="float" office:value="82.632481" calcext:value-type="float">
+     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D6];[$&apos;Ontario data&apos;.E6]);&quot;&quot;)" office:value-type="float" office:value="82.632481" calcext:value-type="float">
       <text:p>82.6</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.G29]" office:value-type="float" office:value="67061" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G29]);[.G29];&quot;&quot;)" office:value-type="float" office:value="67061" calcext:value-type="float">
       <text:p>$67,061</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B9]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B9]));[.B9]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C9]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C9]);OR([.C9]&lt;0;[.C9]&lt;&gt;INT([.C9]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C9]&gt;DAY(DATE([.$B$6];2;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];2;0))&amp;&quot; days for this month&quot;;IF(AND([.B9]&gt;0;[.C9]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -900,16 +913,16 @@
      <table:table-cell table:style-name="ce20" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B10]/[.$B$21])" office:value-type="percentage" office:value="0.0640866873065016" calcext:value-type="percentage">
       <text:p>6.4%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce20" table:formula="of:=[.B30]/[.$B$41]" office:value-type="percentage" office:value="0.0687448277" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce20" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B30]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0687448277" calcext:value-type="percentage">
       <text:p>6.9%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce24" table:formula="of:=IF([.E10]=&quot;&quot;;&quot;&quot;;100*([.E10]-[.F10]))" office:value-type="float" office:value="-0.465814039349845" calcext:value-type="float">
+     <table:table-cell table:style-name="ce24" table:formula="of:=IF(AND(ISNUMBER([.E10]);ISNUMBER([.F10]));100*([.E10]-[.F10]);&quot;&quot;)" office:value-type="float" office:value="-0.465814039349845" calcext:value-type="float">
       <text:p>-0.5</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D7];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E7];NA()))" office:value-type="float" office:value="89.908137" calcext:value-type="float">
+     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D7];[$&apos;Ontario data&apos;.E7]);&quot;&quot;)" office:value-type="float" office:value="89.908137" calcext:value-type="float">
       <text:p>89.9</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce18" table:formula="of:=[.G30]" office:value-type="float" office:value="65995" calcext:value-type="float">
+     <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G30]);[.G30];&quot;&quot;)" office:value-type="float" office:value="65995" calcext:value-type="float">
       <text:p>$65,995</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B10]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B10]));[.B10]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C10]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C10]);OR([.C10]&lt;0;[.C10]&lt;&gt;INT([.C10]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C10]&gt;DAY(DATE([.$B$6];3;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];3;0))&amp;&quot; days for this month&quot;;IF(AND([.B10]&gt;0;[.C10]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -933,16 +946,16 @@
      <table:table-cell table:style-name="ce19" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B11]/[.$B$21])" office:value-type="percentage" office:value="0.078328173374613" calcext:value-type="percentage">
       <text:p>7.8%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce19" table:formula="of:=[.B31]/[.$B$41]" office:value-type="percentage" office:value="0.080411245" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce19" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B31]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.080411245" calcext:value-type="percentage">
       <text:p>8.0%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce23" table:formula="of:=IF([.E11]=&quot;&quot;;&quot;&quot;;100*([.E11]-[.F11]))" office:value-type="float" office:value="-0.2083071625387" calcext:value-type="float">
+     <table:table-cell table:style-name="ce23" table:formula="of:=IF(AND(ISNUMBER([.E11]);ISNUMBER([.F11]));100*([.E11]-[.F11]);&quot;&quot;)" office:value-type="float" office:value="-0.2083071625387" calcext:value-type="float">
       <text:p>-0.2</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D8];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E8];NA()))" office:value-type="float" office:value="95.007346" calcext:value-type="float">
+     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D8];[$&apos;Ontario data&apos;.E8]);&quot;&quot;)" office:value-type="float" office:value="95.007346" calcext:value-type="float">
       <text:p>95.0</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.G31]" office:value-type="float" office:value="77195" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G31]);[.G31];&quot;&quot;)" office:value-type="float" office:value="77195" calcext:value-type="float">
       <text:p>$77,195</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B11]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B11]));[.B11]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C11]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C11]);OR([.C11]&lt;0;[.C11]&lt;&gt;INT([.C11]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C11]&gt;DAY(DATE([.$B$6];4;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];4;0))&amp;&quot; days for this month&quot;;IF(AND([.B11]&gt;0;[.C11]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -966,16 +979,16 @@
      <table:table-cell table:style-name="ce20" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B12]/[.$B$21])" office:value-type="percentage" office:value="0.0757481940144479" calcext:value-type="percentage">
       <text:p>7.6%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce20" table:formula="of:=[.B32]/[.$B$41]" office:value-type="percentage" office:value="0.0786332992" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce20" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B32]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0786332992" calcext:value-type="percentage">
       <text:p>7.9%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce24" table:formula="of:=IF([.E12]=&quot;&quot;;&quot;&quot;;100*([.E12]-[.F12]))" office:value-type="float" office:value="-0.288510518555213" calcext:value-type="float">
+     <table:table-cell table:style-name="ce24" table:formula="of:=IF(AND(ISNUMBER([.E12]);ISNUMBER([.F12]));100*([.E12]-[.F12]);&quot;&quot;)" office:value-type="float" office:value="-0.288510518555213" calcext:value-type="float">
       <text:p>-0.3</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D9];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E9];NA()))" office:value-type="float" office:value="96.115585" calcext:value-type="float">
+     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D9];[$&apos;Ontario data&apos;.E9]);&quot;&quot;)" office:value-type="float" office:value="96.115585" calcext:value-type="float">
       <text:p>96.1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce18" table:formula="of:=[.G32]" office:value-type="float" office:value="75488" calcext:value-type="float">
+     <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G32]);[.G32];&quot;&quot;)" office:value-type="float" office:value="75488" calcext:value-type="float">
       <text:p>$75,488</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B12]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B12]));[.B12]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C12]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C12]);OR([.C12]&lt;0;[.C12]&lt;&gt;INT([.C12]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C12]&gt;DAY(DATE([.$B$6];5;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];5;0))&amp;&quot; days for this month&quot;;IF(AND([.B12]&gt;0;[.C12]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -999,16 +1012,16 @@
      <table:table-cell table:style-name="ce19" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B13]/[.$B$21])" office:value-type="percentage" office:value="0.0826625386996904" calcext:value-type="percentage">
       <text:p>8.3%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce19" table:formula="of:=[.B33]/[.$B$41]" office:value-type="percentage" office:value="0.0870559236" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce19" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B33]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0870559236" calcext:value-type="percentage">
       <text:p>8.7%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce23" table:formula="of:=IF([.E13]=&quot;&quot;;&quot;&quot;;100*([.E13]-[.F13]))" office:value-type="float" office:value="-0.439338490030961" calcext:value-type="float">
+     <table:table-cell table:style-name="ce23" table:formula="of:=IF(AND(ISNUMBER([.E13]);ISNUMBER([.F13]));100*([.E13]-[.F13]);&quot;&quot;)" office:value-type="float" office:value="-0.439338490030961" calcext:value-type="float">
       <text:p>-0.4</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D10];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E10];NA()))" office:value-type="float" office:value="102.976184" calcext:value-type="float">
+     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D10];[$&apos;Ontario data&apos;.E10]);&quot;&quot;)" office:value-type="float" office:value="102.976184" calcext:value-type="float">
       <text:p>103.0</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.G33]" office:value-type="float" office:value="83574" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G33]);[.G33];&quot;&quot;)" office:value-type="float" office:value="83574" calcext:value-type="float">
       <text:p>$83,574</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B13]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B13]));[.B13]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C13]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C13]);OR([.C13]&lt;0;[.C13]&lt;&gt;INT([.C13]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C13]&gt;DAY(DATE([.$B$6];6;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];6;0))&amp;&quot; days for this month&quot;;IF(AND([.B13]&gt;0;[.C13]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -1032,16 +1045,16 @@
      <table:table-cell table:style-name="ce20" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B14]/[.$B$21])" office:value-type="percentage" office:value="0.0858617131062952" calcext:value-type="percentage">
       <text:p>8.6%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce20" table:formula="of:=[.B34]/[.$B$41]" office:value-type="percentage" office:value="0.0897008318" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce20" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B34]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0897008318" calcext:value-type="percentage">
       <text:p>9.0%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce24" table:formula="of:=IF([.E14]=&quot;&quot;;&quot;&quot;;100*([.E14]-[.F14]))" office:value-type="float" office:value="-0.383911869370486" calcext:value-type="float">
+     <table:table-cell table:style-name="ce24" table:formula="of:=IF(AND(ISNUMBER([.E14]);ISNUMBER([.F14]));100*([.E14]-[.F14]);&quot;&quot;)" office:value-type="float" office:value="-0.383911869370486" calcext:value-type="float">
       <text:p>-0.4</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D11];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E11];NA()))" office:value-type="float" office:value="109.643864" calcext:value-type="float">
+     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D11];[$&apos;Ontario data&apos;.E11]);&quot;&quot;)" office:value-type="float" office:value="109.643864" calcext:value-type="float">
       <text:p>109.6</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce18" table:formula="of:=[.G34]" office:value-type="float" office:value="86113" calcext:value-type="float">
+     <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G34]);[.G34];&quot;&quot;)" office:value-type="float" office:value="86113" calcext:value-type="float">
       <text:p>$86,113</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B14]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B14]));[.B14]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C14]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C14]);OR([.C14]&lt;0;[.C14]&lt;&gt;INT([.C14]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C14]&gt;DAY(DATE([.$B$6];7;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];7;0))&amp;&quot; days for this month&quot;;IF(AND([.B14]&gt;0;[.C14]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -1065,16 +1078,16 @@
      <table:table-cell table:style-name="ce19" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B15]/[.$B$21])" office:value-type="percentage" office:value="0.0889576883384933" calcext:value-type="percentage">
       <text:p>8.9%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce19" table:formula="of:=[.B35]/[.$B$41]" office:value-type="percentage" office:value="0.0887260739" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce19" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B35]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0887260739" calcext:value-type="percentage">
       <text:p>8.9%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce23" table:formula="of:=IF([.E15]=&quot;&quot;;&quot;&quot;;100*([.E15]-[.F15]))" office:value-type="float" office:value="0.0231614438493302" calcext:value-type="float">
+     <table:table-cell table:style-name="ce23" table:formula="of:=IF(AND(ISNUMBER([.E15]);ISNUMBER([.F15]));100*([.E15]-[.F15]);&quot;&quot;)" office:value-type="float" office:value="0.0231614438493302" calcext:value-type="float">
       <text:p>+0.0</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D12];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E12];NA()))" office:value-type="float" office:value="104.810929" calcext:value-type="float">
+     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D12];[$&apos;Ontario data&apos;.E12]);&quot;&quot;)" office:value-type="float" office:value="104.810929" calcext:value-type="float">
       <text:p>104.8</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.G35]" office:value-type="float" office:value="85177" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G35]);[.G35];&quot;&quot;)" office:value-type="float" office:value="85177" calcext:value-type="float">
       <text:p>$85,177</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B15]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B15]));[.B15]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C15]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C15]);OR([.C15]&lt;0;[.C15]&lt;&gt;INT([.C15]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C15]&gt;DAY(DATE([.$B$6];8;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];8;0))&amp;&quot; days for this month&quot;;IF(AND([.B15]&gt;0;[.C15]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -1098,16 +1111,16 @@
      <table:table-cell table:style-name="ce20" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B16]/[.$B$21])" office:value-type="percentage" office:value="0.0925696594427245" calcext:value-type="percentage">
       <text:p>9.3%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce20" table:formula="of:=[.B36]/[.$B$41]" office:value-type="percentage" office:value="0.0906209785" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce20" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B36]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0906209785" calcext:value-type="percentage">
       <text:p>9.1%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce24" table:formula="of:=IF([.E16]=&quot;&quot;;&quot;&quot;;100*([.E16]-[.F16]))" office:value-type="float" office:value="0.194868094272445" calcext:value-type="float">
+     <table:table-cell table:style-name="ce24" table:formula="of:=IF(AND(ISNUMBER([.E16]);ISNUMBER([.F16]));100*([.E16]-[.F16]);&quot;&quot;)" office:value-type="float" office:value="0.194868094272445" calcext:value-type="float">
       <text:p>+0.2</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D13];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E13];NA()))" office:value-type="float" office:value="107.194838" calcext:value-type="float">
+     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D13];[$&apos;Ontario data&apos;.E13]);&quot;&quot;)" office:value-type="float" office:value="107.194838" calcext:value-type="float">
       <text:p>107.2</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce18" table:formula="of:=[.G36]" office:value-type="float" office:value="86996" calcext:value-type="float">
+     <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G36]);[.G36];&quot;&quot;)" office:value-type="float" office:value="86996" calcext:value-type="float">
       <text:p>$86,996</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B16]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B16]));[.B16]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C16]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C16]);OR([.C16]&lt;0;[.C16]&lt;&gt;INT([.C16]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C16]&gt;DAY(DATE([.$B$6];9;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];9;0))&amp;&quot; days for this month&quot;;IF(AND([.B16]&gt;0;[.C16]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -1131,16 +1144,16 @@
      <table:table-cell table:style-name="ce19" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B17]/[.$B$21])" office:value-type="percentage" office:value="0.0814241486068111" calcext:value-type="percentage">
       <text:p>8.1%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce19" table:formula="of:=[.B37]/[.$B$41]" office:value-type="percentage" office:value="0.0847010843" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce19" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B37]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0847010843" calcext:value-type="percentage">
       <text:p>8.5%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce23" table:formula="of:=IF([.E17]=&quot;&quot;;&quot;&quot;;100*([.E17]-[.F17]))" office:value-type="float" office:value="-0.327693569318886" calcext:value-type="float">
+     <table:table-cell table:style-name="ce23" table:formula="of:=IF(AND(ISNUMBER([.E17]);ISNUMBER([.F17]));100*([.E17]-[.F17]);&quot;&quot;)" office:value-type="float" office:value="-0.327693569318886" calcext:value-type="float">
       <text:p>-0.3</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D14];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E14];NA()))" office:value-type="float" office:value="103.391472" calcext:value-type="float">
+     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D14];[$&apos;Ontario data&apos;.E14]);&quot;&quot;)" office:value-type="float" office:value="103.391472" calcext:value-type="float">
       <text:p>103.4</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.G37]" office:value-type="float" office:value="81313" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G37]);[.G37];&quot;&quot;)" office:value-type="float" office:value="81313" calcext:value-type="float">
       <text:p>$81,313</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B17]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B17]));[.B17]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C17]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C17]);OR([.C17]&lt;0;[.C17]&lt;&gt;INT([.C17]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C17]&gt;DAY(DATE([.$B$6];10;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];10;0))&amp;&quot; days for this month&quot;;IF(AND([.B17]&gt;0;[.C17]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -1164,16 +1177,16 @@
      <table:table-cell table:style-name="ce20" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B18]/[.$B$21])" office:value-type="percentage" office:value="0.0847265221878225" calcext:value-type="percentage">
       <text:p>8.5%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce20" table:formula="of:=[.B38]/[.$B$41]" office:value-type="percentage" office:value="0.0835764711" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce20" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B38]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0835764711" calcext:value-type="percentage">
       <text:p>8.4%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce24" table:formula="of:=IF([.E18]=&quot;&quot;;&quot;&quot;;100*([.E18]-[.F18]))" office:value-type="float" office:value="0.11500510878225" calcext:value-type="float">
+     <table:table-cell table:style-name="ce24" table:formula="of:=IF(AND(ISNUMBER([.E18]);ISNUMBER([.F18]));100*([.E18]-[.F18]);&quot;&quot;)" office:value-type="float" office:value="0.11500510878225" calcext:value-type="float">
       <text:p>+0.1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D15];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E15];NA()))" office:value-type="float" office:value="98.861473" calcext:value-type="float">
+     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D15];[$&apos;Ontario data&apos;.E15]);&quot;&quot;)" office:value-type="float" office:value="98.861473" calcext:value-type="float">
       <text:p>98.9</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce18" table:formula="of:=[.G38]" office:value-type="float" office:value="80233" calcext:value-type="float">
+     <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G38]);[.G38];&quot;&quot;)" office:value-type="float" office:value="80233" calcext:value-type="float">
       <text:p>$80,233</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B18]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B18]));[.B18]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C18]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C18]);OR([.C18]&lt;0;[.C18]&lt;&gt;INT([.C18]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C18]&gt;DAY(DATE([.$B$6];11;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];11;0))&amp;&quot; days for this month&quot;;IF(AND([.B18]&gt;0;[.C18]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -1197,16 +1210,16 @@
      <table:table-cell table:style-name="ce19" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B19]/[.$B$21])" office:value-type="percentage" office:value="0.0826625386996904" calcext:value-type="percentage">
       <text:p>8.3%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce19" table:formula="of:=[.B39]/[.$B$41]" office:value-type="percentage" office:value="0.0833986373" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce19" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B39]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0833986373" calcext:value-type="percentage">
       <text:p>8.3%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce23" table:formula="of:=IF([.E19]=&quot;&quot;;&quot;&quot;;100*([.E19]-[.F19]))" office:value-type="float" office:value="-0.0736098600309598" calcext:value-type="float">
+     <table:table-cell table:style-name="ce23" table:formula="of:=IF(AND(ISNUMBER([.E19]);ISNUMBER([.F19]));100*([.E19]-[.F19]);&quot;&quot;)" office:value-type="float" office:value="-0.0736098600309598" calcext:value-type="float">
       <text:p>-0.1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D16];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E16];NA()))" office:value-type="float" office:value="101.941147" calcext:value-type="float">
+     <table:table-cell table:style-name="ce25" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D16];[$&apos;Ontario data&apos;.E16]);&quot;&quot;)" office:value-type="float" office:value="101.941147" calcext:value-type="float">
       <text:p>101.9</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.G39]" office:value-type="float" office:value="80063" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.G39]);[.G39];&quot;&quot;)" office:value-type="float" office:value="80063" calcext:value-type="float">
       <text:p>$80,063</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce28" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B19]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B19]));[.B19]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C19]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C19]);OR([.C19]&lt;0;[.C19]&lt;&gt;INT([.C19]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C19]&gt;DAY(DATE([.$B$6];12;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];12;0))&amp;&quot; days for this month&quot;;IF(AND([.B19]&gt;0;[.C19]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -1230,16 +1243,16 @@
      <table:table-cell table:style-name="ce20" table:formula="of:=IF(OR([.$B$21]=&quot;&quot;;[.$B$21]=0);&quot;&quot;;[.B20]/[.$B$21])" office:value-type="percentage" office:value="0.113622291021672" calcext:value-type="percentage">
       <text:p>11.4%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce20" table:formula="of:=[.B40]/[.$B$41]" office:value-type="percentage" office:value="0.0945749145" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce20" table:formula="of:=IF([.$J$5]=&quot;&quot;;[.B40]/[.$B$41];&quot;&quot;)" office:value-type="percentage" office:value="0.0945749145" calcext:value-type="percentage">
       <text:p>9.5%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce24" table:formula="of:=IF([.E20]=&quot;&quot;;&quot;&quot;;100*([.E20]-[.F20]))" office:value-type="float" office:value="1.90473765216718" calcext:value-type="float">
+     <table:table-cell table:style-name="ce24" table:formula="of:=IF(AND(ISNUMBER([.E20]);ISNUMBER([.F20]));100*([.E20]-[.F20]);&quot;&quot;)" office:value-type="float" office:value="1.90473765216718" calcext:value-type="float">
       <text:p>+1.9</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D17];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.E17];NA()))" office:value-type="float" office:value="111.720087" calcext:value-type="float">
+     <table:table-cell table:style-name="ce26" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.D17];[$&apos;Ontario data&apos;.E17]);&quot;&quot;)" office:value-type="float" office:value="111.720087" calcext:value-type="float">
       <text:p>111.7</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce18" table:formula="of:=[.G40]" office:value-type="float" office:value="90792" calcext:value-type="float">
+     <table:table-cell table:style-name="ce18" table:formula="of:=IF(ISNUMBER([.G40]);[.G40];&quot;&quot;)" office:value-type="float" office:value="90792" calcext:value-type="float">
       <text:p>$90,792</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce29" table:formula="of:=IFERROR(IF([.$C$6]&lt;&gt;&quot;&quot;;&quot;Check the POS record year&quot;;IF([.B20]=&quot;&quot;;&quot;Enter POS sales&quot;;IF(OR(NOT(ISNUMBER([.B20]));[.B20]&lt;0);&quot;Enter nonnegative POS sales&quot;;IF([.C20]=&quot;&quot;;&quot;Enter days open&quot;;IF(IF(ISNUMBER([.C20]);OR([.C20]&lt;0;[.C20]&lt;&gt;INT([.C20]));TRUE());&quot;Enter whole days of zero or more&quot;;IF([.C20]&gt;DAY(DATE([.$B$6];13;0));&quot;Max &quot;&amp;DAY(DATE([.$B$6];13;0))&amp;&quot; days for this month&quot;;IF(AND([.B20]&gt;0;[.C20]=0);&quot;Positive sales with zero days open&quot;;&quot;&quot;)))))));&quot;Check POS inputs&quot;)">
@@ -1251,7 +1264,7 @@
      <table:table-cell table:style-name="ce7" office:value-type="string" calcext:value-type="string">
       <text:p>Annual total</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce11" table:formula="of:=IF(COUNT([.B9:.B20])=12;SUM([.B9:.B20]);&quot;&quot;)" office:value-type="float" office:value="969000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce11" table:formula="of:=IF(AND(COUNT([.B9:.B20])=ROWS([.B9:.B20]);COUNTIF([.B9:.B20];&quot;&lt;0&quot;)=0);SUM([.B9:.B20]);&quot;&quot;)" office:value-type="float" office:value="969000" calcext:value-type="float">
       <text:p>$969,000</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce13" table:formula="of:=IF(COUNT([.C9:.C20])=12;SUM([.C9:.C20]);&quot;&quot;)" office:value-type="float" office:value="308" calcext:value-type="float">
@@ -1263,11 +1276,11 @@
      <table:table-cell table:style-name="ce21" table:formula="of:=IF(OR([.B21]=&quot;&quot;;[.B21]=0);&quot;&quot;;SUM([.E9:.E20]))" office:value-type="percentage" office:value="1" calcext:value-type="percentage">
       <text:p>100.0%</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce21" table:formula="of:=SUM([.F9:.F20])" office:value-type="percentage" office:value="1" calcext:value-type="percentage">
+     <table:table-cell table:style-name="ce21" table:formula="of:=IF([.$J$5]=&quot;&quot;;SUM([.F9:.F20]);&quot;&quot;)" office:value-type="percentage" office:value="1" calcext:value-type="percentage">
       <text:p>100.0%</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce7" table:number-columns-repeated="2"/>
-     <table:table-cell table:style-name="ce11" table:formula="of:=SUM([.I9:.I20])" office:value-type="float" office:value="960000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce11" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);SUM([.I9:.I20]);&quot;&quot;)" office:value-type="float" office:value="960000" calcext:value-type="float">
       <text:p>$960,000</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce7"/>
@@ -1338,22 +1351,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>January</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B6];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C6];NA()))" office:value-type="float" office:value="698557131" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B6];[$&apos;Ontario data&apos;.C6]);&quot;&quot;)" office:value-type="float" office:value="698557131" calcext:value-type="float">
       <text:p>698,557,131</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B29]/[.$B$41])" office:value-type="float" office:value="67061" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B29]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="67061" calcext:value-type="float">
       <text:p>67,061</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B29]-[.C29]*[.$B$41]" office:value-type="float" office:value="4845760000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C29]);[.$B$4]*[.B29]-[.C29]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="4845760000" calcext:value-type="float">
       <text:p>4,845,760,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D29])+COUNTIF([.$D$29:.D29];[.D29])" office:value-type="float" office:value="7" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D29]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D29])+COUNTIF([.$D$29:.D29];[.D29]);&quot;&quot;)" office:value-type="float" office:value="7" calcext:value-type="float">
       <text:p>7</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E29]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="0" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E29]);IF([.E29]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="0" calcext:value-type="float">
       <text:p>-</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C29]+[.F29]" office:value-type="float" office:value="67061" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C29]);[.C29]+[.F29];&quot;&quot;)" office:value-type="float" office:value="67061" calcext:value-type="float">
       <text:p>$67,061</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1363,22 +1376,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>February</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B7];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C7];NA()))" office:value-type="float" office:value="687448277" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B7];[$&apos;Ontario data&apos;.C7]);&quot;&quot;)" office:value-type="float" office:value="687448277" calcext:value-type="float">
       <text:p>687,448,277</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B30]/[.$B$41])" office:value-type="float" office:value="65995" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B30]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="65995" calcext:value-type="float">
       <text:p>65,995</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B30]-[.C30]*[.$B$41]" office:value-type="float" office:value="345920000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C30]);[.$B$4]*[.B30]-[.C30]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="345920000" calcext:value-type="float">
       <text:p>345,920,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D30])+COUNTIF([.$D$29:.D30];[.D30])" office:value-type="float" office:value="11" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D30]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D30])+COUNTIF([.$D$29:.D30];[.D30]);&quot;&quot;)" office:value-type="float" office:value="11" calcext:value-type="float">
       <text:p>11</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E30]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="0" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E30]);IF([.E30]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="0" calcext:value-type="float">
       <text:p>-</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C30]+[.F30]" office:value-type="float" office:value="65995" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C30]);[.C30]+[.F30];&quot;&quot;)" office:value-type="float" office:value="65995" calcext:value-type="float">
       <text:p>$65,995</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1388,22 +1401,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>March</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B8];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C8];NA()))" office:value-type="float" office:value="804112450" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B8];[$&apos;Ontario data&apos;.C8]);&quot;&quot;)" office:value-type="float" office:value="804112450" calcext:value-type="float">
       <text:p>804,112,450</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B31]/[.$B$41])" office:value-type="float" office:value="77194" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B31]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="77194" calcext:value-type="float">
       <text:p>77,194</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B31]-[.C31]*[.$B$41]" office:value-type="float" office:value="7952000000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C31]);[.$B$4]*[.B31]-[.C31]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="7952000000" calcext:value-type="float">
       <text:p>7,952,000,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D31])+COUNTIF([.$D$29:.D31];[.D31])" office:value-type="float" office:value="4" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D31]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D31])+COUNTIF([.$D$29:.D31];[.D31]);&quot;&quot;)" office:value-type="float" office:value="4" calcext:value-type="float">
       <text:p>4</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E31]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="1" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E31]);IF([.E31]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="1" calcext:value-type="float">
       <text:p>1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C31]+[.F31]" office:value-type="float" office:value="77195" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C31]);[.C31]+[.F31];&quot;&quot;)" office:value-type="float" office:value="77195" calcext:value-type="float">
       <text:p>$77,195</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1413,22 +1426,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>April</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B9];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C9];NA()))" office:value-type="float" office:value="786332992" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B9];[$&apos;Ontario data&apos;.C9]);&quot;&quot;)" office:value-type="float" office:value="786332992" calcext:value-type="float">
       <text:p>786,332,992</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B32]/[.$B$41])" office:value-type="float" office:value="75487" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B32]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="75487" calcext:value-type="float">
       <text:p>75,487</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B32]-[.C32]*[.$B$41]" office:value-type="float" office:value="9672320000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C32]);[.$B$4]*[.B32]-[.C32]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="9672320000" calcext:value-type="float">
       <text:p>9,672,320,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D32])+COUNTIF([.$D$29:.D32];[.D32])" office:value-type="float" office:value="1" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D32]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D32])+COUNTIF([.$D$29:.D32];[.D32]);&quot;&quot;)" office:value-type="float" office:value="1" calcext:value-type="float">
       <text:p>1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E32]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="1" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E32]);IF([.E32]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="1" calcext:value-type="float">
       <text:p>1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C32]+[.F32]" office:value-type="float" office:value="75488" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C32]);[.C32]+[.F32];&quot;&quot;)" office:value-type="float" office:value="75488" calcext:value-type="float">
       <text:p>$75,488</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1438,22 +1451,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>May</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B10];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C10];NA()))" office:value-type="float" office:value="870559236" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B10];[$&apos;Ontario data&apos;.C10]);&quot;&quot;)" office:value-type="float" office:value="870559236" calcext:value-type="float">
       <text:p>870,559,236</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B33]/[.$B$41])" office:value-type="float" office:value="83573" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B33]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="83573" calcext:value-type="float">
       <text:p>83,573</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B33]-[.C33]*[.$B$41]" office:value-type="float" office:value="6866560000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C33]);[.$B$4]*[.B33]-[.C33]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="6866560000" calcext:value-type="float">
       <text:p>6,866,560,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D33])+COUNTIF([.$D$29:.D33];[.D33])" office:value-type="float" office:value="6" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D33]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D33])+COUNTIF([.$D$29:.D33];[.D33]);&quot;&quot;)" office:value-type="float" office:value="6" calcext:value-type="float">
       <text:p>6</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E33]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="1" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E33]);IF([.E33]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="1" calcext:value-type="float">
       <text:p>1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C33]+[.F33]" office:value-type="float" office:value="83574" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C33]);[.C33]+[.F33];&quot;&quot;)" office:value-type="float" office:value="83574" calcext:value-type="float">
       <text:p>$83,574</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1463,22 +1476,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>June</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B11];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C11];NA()))" office:value-type="float" office:value="897008318" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B11];[$&apos;Ontario data&apos;.C11]);&quot;&quot;)" office:value-type="float" office:value="897008318" calcext:value-type="float">
       <text:p>897,008,318</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B34]/[.$B$41])" office:value-type="float" office:value="86112" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B34]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="86112" calcext:value-type="float">
       <text:p>86,112</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B34]-[.C34]*[.$B$41]" office:value-type="float" office:value="7985280000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C34]);[.$B$4]*[.B34]-[.C34]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="7985280000" calcext:value-type="float">
       <text:p>7,985,280,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D34])+COUNTIF([.$D$29:.D34];[.D34])" office:value-type="float" office:value="3" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D34]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D34])+COUNTIF([.$D$29:.D34];[.D34]);&quot;&quot;)" office:value-type="float" office:value="3" calcext:value-type="float">
       <text:p>3</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E34]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="1" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E34]);IF([.E34]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="1" calcext:value-type="float">
       <text:p>1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C34]+[.F34]" office:value-type="float" office:value="86113" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C34]);[.C34]+[.F34];&quot;&quot;)" office:value-type="float" office:value="86113" calcext:value-type="float">
       <text:p>$86,113</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1488,22 +1501,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>July</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B12];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C12];NA()))" office:value-type="float" office:value="887260739" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B12];[$&apos;Ontario data&apos;.C12]);&quot;&quot;)" office:value-type="float" office:value="887260739" calcext:value-type="float">
       <text:p>887,260,739</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B35]/[.$B$41])" office:value-type="float" office:value="85177" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B35]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="85177" calcext:value-type="float">
       <text:p>85,177</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B35]-[.C35]*[.$B$41]" office:value-type="float" office:value="309440000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C35]);[.$B$4]*[.B35]-[.C35]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="309440000" calcext:value-type="float">
       <text:p>309,440,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D35])+COUNTIF([.$D$29:.D35];[.D35])" office:value-type="float" office:value="12" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D35]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D35])+COUNTIF([.$D$29:.D35];[.D35]);&quot;&quot;)" office:value-type="float" office:value="12" calcext:value-type="float">
       <text:p>12</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E35]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="0" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E35]);IF([.E35]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="0" calcext:value-type="float">
       <text:p>-</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C35]+[.F35]" office:value-type="float" office:value="85177" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C35]);[.C35]+[.F35];&quot;&quot;)" office:value-type="float" office:value="85177" calcext:value-type="float">
       <text:p>$85,177</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1513,22 +1526,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>August</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B13];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C13];NA()))" office:value-type="float" office:value="906209785" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B13];[$&apos;Ontario data&apos;.C13]);&quot;&quot;)" office:value-type="float" office:value="906209785" calcext:value-type="float">
       <text:p>906,209,785</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B36]/[.$B$41])" office:value-type="float" office:value="86996" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B36]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="86996" calcext:value-type="float">
       <text:p>86,996</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B36]-[.C36]*[.$B$41]" office:value-type="float" office:value="1393600000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C36]);[.$B$4]*[.B36]-[.C36]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="1393600000" calcext:value-type="float">
       <text:p>1,393,600,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D36])+COUNTIF([.$D$29:.D36];[.D36])" office:value-type="float" office:value="9" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D36]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D36])+COUNTIF([.$D$29:.D36];[.D36]);&quot;&quot;)" office:value-type="float" office:value="9" calcext:value-type="float">
       <text:p>9</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E36]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="0" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E36]);IF([.E36]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="0" calcext:value-type="float">
       <text:p>-</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C36]+[.F36]" office:value-type="float" office:value="86996" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C36]);[.C36]+[.F36];&quot;&quot;)" office:value-type="float" office:value="86996" calcext:value-type="float">
       <text:p>$86,996</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1538,22 +1551,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>September</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B14];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C14];NA()))" office:value-type="float" office:value="847010843" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B14];[$&apos;Ontario data&apos;.C14]);&quot;&quot;)" office:value-type="float" office:value="847010843" calcext:value-type="float">
       <text:p>847,010,843</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B37]/[.$B$41])" office:value-type="float" office:value="81313" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B37]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="81313" calcext:value-type="float">
       <text:p>81,313</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B37]-[.C37]*[.$B$41]" office:value-type="float" office:value="409280000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C37]);[.$B$4]*[.B37]-[.C37]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="409280000" calcext:value-type="float">
       <text:p>409,280,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D37])+COUNTIF([.$D$29:.D37];[.D37])" office:value-type="float" office:value="10" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D37]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D37])+COUNTIF([.$D$29:.D37];[.D37]);&quot;&quot;)" office:value-type="float" office:value="10" calcext:value-type="float">
       <text:p>10</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E37]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="0" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E37]);IF([.E37]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="0" calcext:value-type="float">
       <text:p>-</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C37]+[.F37]" office:value-type="float" office:value="81313" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C37]);[.C37]+[.F37];&quot;&quot;)" office:value-type="float" office:value="81313" calcext:value-type="float">
       <text:p>$81,313</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1563,22 +1576,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>October</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B15];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C15];NA()))" office:value-type="float" office:value="835764711" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B15];[$&apos;Ontario data&apos;.C15]);&quot;&quot;)" office:value-type="float" office:value="835764711" calcext:value-type="float">
       <text:p>835,764,711</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B38]/[.$B$41])" office:value-type="float" office:value="80233" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B38]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="80233" calcext:value-type="float">
       <text:p>80,233</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B38]-[.C38]*[.$B$41]" office:value-type="float" office:value="4122560000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C38]);[.$B$4]*[.B38]-[.C38]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="4122560000" calcext:value-type="float">
       <text:p>4,122,560,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D38])+COUNTIF([.$D$29:.D38];[.D38])" office:value-type="float" office:value="8" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D38]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D38])+COUNTIF([.$D$29:.D38];[.D38]);&quot;&quot;)" office:value-type="float" office:value="8" calcext:value-type="float">
       <text:p>8</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E38]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="0" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E38]);IF([.E38]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="0" calcext:value-type="float">
       <text:p>-</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C38]+[.F38]" office:value-type="float" office:value="80233" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C38]);[.C38]+[.F38];&quot;&quot;)" office:value-type="float" office:value="80233" calcext:value-type="float">
       <text:p>$80,233</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1588,22 +1601,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>November</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B16];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C16];NA()))" office:value-type="float" office:value="833986373" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B16];[$&apos;Ontario data&apos;.C16]);&quot;&quot;)" office:value-type="float" office:value="833986373" calcext:value-type="float">
       <text:p>833,986,373</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B39]/[.$B$41])" office:value-type="float" office:value="80062" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B39]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="80062" calcext:value-type="float">
       <text:p>80,062</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B39]-[.C39]*[.$B$41]" office:value-type="float" office:value="6918080000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C39]);[.$B$4]*[.B39]-[.C39]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="6918080000" calcext:value-type="float">
       <text:p>6,918,080,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D39])+COUNTIF([.$D$29:.D39];[.D39])" office:value-type="float" office:value="5" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D39]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D39])+COUNTIF([.$D$29:.D39];[.D39]);&quot;&quot;)" office:value-type="float" office:value="5" calcext:value-type="float">
       <text:p>5</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E39]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="1" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E39]);IF([.E39]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="1" calcext:value-type="float">
       <text:p>1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C39]+[.F39]" office:value-type="float" office:value="80063" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C39]);[.C39]+[.F39];&quot;&quot;)" office:value-type="float" office:value="80063" calcext:value-type="float">
       <text:p>$80,063</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1613,22 +1626,22 @@
      <table:table-cell office:value-type="string" calcext:value-type="string">
       <text:p>December</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B17];IF([.$D$4]=&quot;Limited service&quot;;[$&apos;Ontario data&apos;.C17];NA()))" office:value-type="float" office:value="945749145" calcext:value-type="float">
+     <table:table-cell table:style-name="ce12" table:formula="of:=IF([.$J$5]=&quot;&quot;;IF([.$D$4]=&quot;Full service&quot;;[$&apos;Ontario data&apos;.B17];[$&apos;Ontario data&apos;.C17]);&quot;&quot;)" office:value-type="float" office:value="945749145" calcext:value-type="float">
       <text:p>945,749,145</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=INT([.$B$4]*[.B40]/[.$B$41])" office:value-type="float" office:value="90791" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);INT([.$B$4]*[.B40]/[.$B$41]);&quot;&quot;)" office:value-type="float" office:value="90791" calcext:value-type="float">
       <text:p>90,791</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=[.$B$4]*[.B40]-[.C40]*[.$B$41]" office:value-type="float" office:value="9179200000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.C40]);[.$B$4]*[.B40]-[.C40]*[.$B$41];&quot;&quot;)" office:value-type="float" office:value="9179200000" calcext:value-type="float">
       <text:p>9,179,200,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D40])+COUNTIF([.$D$29:.D40];[.D40])" office:value-type="float" office:value="2" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.D40]);COUNTIF([.$D$29:.$D$40];&quot;&gt;&quot;&amp;[.D40])+COUNTIF([.$D$29:.D40];[.D40]);&quot;&quot;)" office:value-type="float" office:value="2" calcext:value-type="float">
       <text:p>2</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce16" table:formula="of:=IF([.E40]&lt;=[.$F$41];1;0)" office:value-type="float" office:value="1" calcext:value-type="float">
+     <table:table-cell table:style-name="ce16" table:formula="of:=IF(ISNUMBER([.E40]);IF([.E40]&lt;=[.$F$41];1;0);&quot;&quot;)" office:value-type="float" office:value="1" calcext:value-type="float">
       <text:p>1</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce17" table:formula="of:=[.C40]+[.F40]" office:value-type="float" office:value="90792" calcext:value-type="float">
+     <table:table-cell table:style-name="ce17" table:formula="of:=IF(ISNUMBER([.C40]);[.C40]+[.F40];&quot;&quot;)" office:value-type="float" office:value="90792" calcext:value-type="float">
       <text:p>$90,792</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
@@ -1638,17 +1651,17 @@
      <table:table-cell table:style-name="ce7" office:value-type="string" calcext:value-type="string">
       <text:p>Totals / dollars left</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce13" table:formula="of:=SUM([.B29:.B40])" office:value-type="float" office:value="10000000000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce13" table:formula="of:=IF([.$J$5]=&quot;&quot;;SUM([.B29:.B40]);&quot;&quot;)" office:value-type="float" office:value="10000000000" calcext:value-type="float">
       <text:p>10,000,000,000</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce13" table:formula="of:=SUM([.C29:.C40])" office:value-type="float" office:value="959994" calcext:value-type="float">
+     <table:table-cell table:style-name="ce13" table:formula="of:=IF(AND([.$J$4]=&quot;&quot;;[.$J$5]=&quot;&quot;);SUM([.C29:.C40]);&quot;&quot;)" office:value-type="float" office:value="959994" calcext:value-type="float">
       <text:p>959,994</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce13" table:number-columns-repeated="2"/>
-     <table:table-cell table:style-name="ce13" table:formula="of:=IF(ISNUMBER([.$B$4]);IF(AND([.$B$4]&gt;=0;[.$B$4]=INT([.$B$4]);[.$B$4]&lt;=[.$G$5]);[.$B$4]-[.C41];NA());NA())" office:value-type="float" office:value="6" calcext:value-type="float">
+     <table:table-cell table:style-name="ce13" table:formula="of:=IF(ISNUMBER([.C41]);[.$B$4]-[.C41];&quot;&quot;)" office:value-type="float" office:value="6" calcext:value-type="float">
       <text:p>6</text:p>
      </table:table-cell>
-     <table:table-cell table:style-name="ce11" table:formula="of:=SUM([.G29:.G40])" office:value-type="float" office:value="960000" calcext:value-type="float">
+     <table:table-cell table:style-name="ce11" table:formula="of:=IF(ISNUMBER([.F41]);SUM([.G29:.G40]);&quot;&quot;)" office:value-type="float" office:value="960000" calcext:value-type="float">
       <text:p>$960,000</text:p>
      </table:table-cell>
      <table:table-cell table:number-columns-repeated="3"/>
