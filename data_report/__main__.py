@@ -6,7 +6,9 @@ import json
 import os
 import sys
 from pathlib import Path
+from shutil import rmtree
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from .analysis import MONTHS, PERIODS, SERIES, analyze
 from .data import load_live, load_snapshot
@@ -54,32 +56,60 @@ def _write_profile(path, results):
                 writer.writerow((f"{month:02d}", series, *(f"{score:.6f}" for score in scores)))
 
 
+def _render(bundle, cache, results, provenance):
+    use_temporary_cache = "MPLCONFIGDIR" not in os.environ
+    if use_temporary_cache:
+        os.environ["MPLCONFIGDIR"] = str(cache.resolve())
+    try:
+        from .report import write_reports
+
+        (bundle / "pdf").mkdir(parents=True)
+        write_reports(results, provenance, bundle / "pdf", bundle / "seasonal-profile.png")
+    finally:
+        if use_temporary_cache:
+            del os.environ["MPLCONFIGDIR"]
+
+
 def _build(output_dir, snapshot):
     dataset = load_snapshot(SNAPSHOT_DIRECTORY) if snapshot else load_live()
     results = analyze(dataset.sales)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    runs_dir = output_dir / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    generation = runs_dir / uuid4().hex
+    latest = output_dir / "latest.json"
 
-    # Render before replacing the published files, so a build error preserves existing output.
     with TemporaryDirectory(prefix=".build-", dir=output_dir) as scratch:
         staging = Path(scratch)
-        (staging / "pdf").mkdir()
-        os.environ.setdefault("MPLCONFIGDIR", str((staging / ".matplotlib").resolve()))
-        from .report import write_reports
-
-        write_reports(results, dataset.provenance, staging / "pdf", staging / "seasonal-profile.png")
-        _write_monthly(staging / "monthly-sales.csv", results, dataset.quality)
-        _write_profile(staging / "seasonal-profile.csv", results)
-        (staging / "provenance.json").write_text(
+        bundle = staging / "bundle"
+        _render(bundle, staging / ".matplotlib", results, dataset.provenance)
+        _write_monthly(bundle / "monthly-sales.csv", results, dataset.quality)
+        _write_profile(bundle / "seasonal-profile.csv", results)
+        (bundle / "provenance.json").write_text(
             json.dumps(dataset.provenance, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        (output_dir / "pdf").mkdir(exist_ok=True)
         for relative_path in REPORT_FILES:
-            (staging / relative_path).replace(output_dir / relative_path)
+            artifact = bundle / relative_path
+            if not artifact.is_file() or artifact.stat().st_size == 0:
+                raise ValueError(f"Missing or empty report artifact: {relative_path}")
+
+        pending = staging / latest.name
+        pointer = {"generation": generation.relative_to(output_dir).as_posix()}
+        pending.write_text(json.dumps(pointer) + "\n", encoding="utf-8")
+
+        # Readers resolve a single pointer to a complete set of files. Keep earlier
+        # generations because other readers may still be using them.
+        bundle.rename(generation)
+        try:
+            os.replace(pending, latest)
+        except OSError:
+            rmtree(generation, ignore_errors=True)
+            raise
 
     print(f"Processed {dataset.provenance['observations']} observations ({dataset.provenance['source']}).")
+    print(f"  {latest}")
     for relative_path in REPORT_FILES:
-        print(f"  {output_dir / relative_path}")
+        print(f"  {generation / relative_path}")
 
 
 def main(argv=None):
@@ -90,7 +120,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--output-dir", type=Path, default=Path("output"),
-        help="Write files under this directory (default: output).",
+        help="Write versioned reports and latest.json under this directory (default: output).",
     )
     args = parser.parse_args(argv)
     try:
