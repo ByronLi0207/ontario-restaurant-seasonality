@@ -10,18 +10,34 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.12"]
+        os: [ubuntu-24.04]
+        python-version: ["3.9", "3.12", "3.13"]
+        include:
+          - os: windows-2025
+            python-version: "3.12"
     env:
       UV_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: ${{ runner.os == 'Windows' && 'true' || 'false' }}
+      - name: Verify snapshot checkout with CRLF conversion enabled
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          git ls-files --eol README.md | grep -E 'i/lf[[:space:]]+w/crlf'
+          git ls-files --eol data/ontario_restaurant_sales_2022_2025.csv |
+            grep -E 'i/lf[[:space:]]+w/lf[[:space:]]+attr/text eol=lf'
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: "0.11.26"
@@ -31,18 +47,24 @@ jobs:
       - name: Run tests
         run: uv run --locked pytest -q
       - name: Build reports from the release snapshot
+        shell: bash
         run: |
           uv run --locked python -m data_report --snapshot --output-dir output/ci
-          test -s output/ci/pdf/ontario-restaurant-seasonality.pdf
-          test -s output/ci/pdf/summary.pdf
-          test -s output/ci/seasonal-profile.png
-          test -s output/ci/monthly-sales.csv
-          test -s output/ci/seasonal-profile.csv
-          test -s output/ci/provenance.json
+          uv run --locked python - <<'PY'
+          import json
+          from pathlib import Path
+          from data_report.__main__ import REPORT_FILES
+
+          root = Path("output/ci")
+          generation = root / json.loads((root / "latest.json").read_text(encoding="utf-8"))["generation"]
+          for name in REPORT_FILES:
+              assert (generation / name).stat().st_size > 0, name
+          print("Verified complete output generation.")
+          PY
       - name: Check public text
         run: uv run --locked python scripts/check_public_text.py output/ci
       - name: Check live download on manual runs
-        if: github.event_name == 'workflow_dispatch' && matrix.python-version == '3.12'
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux' && matrix.python-version == '3.12'
         run: |
           uv run --locked python -m data_report --output-dir output/live
           uv run --locked python scripts/check_public_text.py output/live

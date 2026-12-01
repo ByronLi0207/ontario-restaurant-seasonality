@@ -1,12 +1,18 @@
-"""Check public filenames, text files and generated PDF text before release."""
+"""Check public files, the Git index, and reachable commits for disclosure patterns."""
 
 import argparse
+from collections import Counter
+from hashlib import sha256
+from io import BytesIO
+import logging
+from pathlib import Path
 import re
 import subprocess
-from pathlib import Path
+import sys
 
 from PIL import Image
 from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 
 CJK = re.compile(
@@ -20,70 +26,188 @@ PRIVATE_PATH = re.compile(
     r"|[a-z]:[\\/](?:Users|Documents and Settings)[\\/]",
     re.IGNORECASE,
 )
+EMAIL = re.compile(r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+", re.IGNORECASE)
+APPROVED_EMAILS = {"noreply@example.com"}
+CONTACT_PHONE = re.compile(
+    r"(?:\b(?:phone|tel(?:ephone)?|mobile)\s*[:=]\s*(?:\+?1[ .-]?)?|\+1[ .-])"
+    r"(?:\([2-9]\d{2}\)|[2-9]\d{2})[ .-]?[2-9]\d{2}[ .-]?\d{4}\b",
+    re.IGNORECASE,
+)
+CREDENTIAL = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{50,255}"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}|glpat-[A-Za-z0-9_-]{20,255}"
+    r"|xox[baprs]-(?:[A-Za-z0-9]+-){1,3}[A-Za-z0-9]{8,}"
+    r"|(?:sk|rk)_live_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]{20,255}"
+    r"|AIza[A-Za-z0-9_-]{35})(?![A-Za-z0-9_])"
+    r"|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
+    r"|(?i:\b(?:api[_-]?key|client[_-]?secret|aws[_-]?secret[_-]?access[_-]?key"
+    r"|access[_-]?token|auth[_-]?token|password)\s*[:=]\s*)"
+    r"[\"']?[A-Za-z0-9_~+/=-]{16,255}"
+    r"|https?://[^\s:/@]+:[^\s/@]+@",
+)
+COUNT_LABELS = (
+    "CJK characters", "private path matches", "credential matches",
+    "unexpected email matches", "contact phone matches",
+)
 
 
-def repository_files():
-    names = subprocess.check_output(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+def findings(text):
+    return Counter(dict(zip(COUNT_LABELS, (
+        len(CJK.findall(text)),
+        len(PRIVATE_PATH.findall(text)),
+        len(CREDENTIAL.findall(text)),
+        sum(email.lower() not in APPROVED_EMAILS for email in EMAIL.findall(text)),
+        len(CONTACT_PHONE.findall(text)),
+    ))))
+
+
+def describe(counts):
+    return ", ".join(f"{counts[label]} {label}" for label in COUNT_LABELS)
+
+
+def git(*args):
+    return subprocess.check_output(
+        ["git", "--no-replace-objects", *args], stderr=subprocess.DEVNULL
     )
-    return {Path(name.decode("utf-8")) for name in names.split(b"\0") if name}
 
 
-def public_text(path):
-    if path.suffix.lower() == ".pdf":
-        pdf = PdfReader(path)
-        pages = [page.extract_text() for page in pdf.pages]
-        if not any(page.strip() for page in pages):
-            raise ValueError("PDF has no extractable text")
-        metadata = [str(value) for value in (pdf.metadata or {}).values()]
-        return "\n".join(pages + metadata)
+def git_records(*args):
+    return (entry for entry in git(*args).split(b"\0") if entry)
 
-    if path.suffix.lower() == ".png":
-        with Image.open(path) as image:
+
+def pdf_text(data):
+    reader = PdfReader(BytesIO(data))
+    pages = [page.extract_text() or "" for page in reader.pages]
+    if not any(page.strip() for page in pages):
+        raise ValueError("PDF has no extractable text")
+    metadata = [str(value) for value in (reader.metadata or {}).values()]
+    annotations = []
+    for page in reader.pages:
+        for entry in page.get("/Annots", []):
+            annotation = entry.get_object()
+            annotations.extend(str(annotation.get(key, "")) for key in ("/Contents", "/T"))
+            if "/A" in annotation:
+                annotations.append(str(annotation["/A"].get("/URI", "")))
+    return "\n".join(pages + metadata + annotations)
+
+
+def public_text(filename, data):
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".pdf":
+        return pdf_text(data)
+    if suffix == ".png":
+        with Image.open(BytesIO(data)) as image:
             image.verify()
             return "\n".join(value for value in image.info.values() if isinstance(value, str))
+    return data.decode("utf-8-sig")
 
-    return path.read_text(encoding="utf-8")
+
+def working_files(extras):
+    files = {}
+    for entry in git_records("ls-files", "-z", "--cached", "--others", "--exclude-standard"):
+        name = entry.decode("utf-8")
+        file = Path(name)
+        if file.exists() or file.is_symlink():
+            files[file] = name
+    for path in extras:
+        if path.is_symlink() or path.is_file():
+            files[path] = path.name if path.is_absolute() else path.as_posix()
+        elif path.is_dir():
+            for child in path.rglob("*"):
+                if child.is_symlink() or child.is_file():
+                    relative_name = (Path(path.name) / child.relative_to(path)).as_posix()
+                    files[child] = relative_name if path.is_absolute() else child.as_posix()
+        else:
+            raise ValueError("An additional scan path does not exist")
+    return files
+
+
+def reachable_commits():
+    args = ["rev-list", "--all"]
+    # Include a detached HEAD. Newly initialized repositories have no HEAD commit.
+    try:
+        git("rev-parse", "--verify", "HEAD")
+    except subprocess.CalledProcessError:
+        pass
+    else:
+        args.append("HEAD")
+    return git(*args).decode("ascii").splitlines()
+
+
+class PublicScan:
+    def __init__(self):
+        self.counts = Counter()
+        self.files = set()
+        self.git_blobs = set()
+        self.errors = 0
+
+    def report(self, origin, name, counts):
+        self.counts.update(counts)
+        if any(counts.values()):
+            safe_name = "[redacted filename]" if name and any(findings(name).values()) else repr(name)
+            print(f"{origin} {safe_name if name else ''}: {describe(counts)}")
+
+    def report_error(self, origin, name):
+        self.errors += 1
+        safe_name = "[redacted filename]" if any(findings(name).values()) else repr(name)
+        print(f"{origin} {safe_name}: could not scan this file safely")
+
+    def visit(self, origin, name, data):
+        key = (name, sha256(data).digest())
+        if key in self.files:
+            return
+        self.files.add(key)
+        try:
+            contents = public_text(name, data)
+        except (OSError, ValueError, PyPdfError, TypeError, KeyError, AttributeError):
+            self.report_error(origin, name)
+            return
+        self.report(origin, name, findings(f"{name}\n{contents}"))
+
+    def visit_blob(self, origin, name, mode, object_id):
+        if (name, object_id) in self.git_blobs:
+            return
+        self.git_blobs.add((name, object_id))
+        if mode not in (b"100644", b"100755"):
+            self.report_error(origin, name)
+            return
+        self.visit(origin, name, git("cat-file", "blob", object_id.decode("ascii")))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="*", type=Path, help="also scan these files or directories")
     args = parser.parse_args()
+    logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)
 
-    files = repository_files()
-    for path in args.paths:
-        if not path.exists():
-            parser.error(f"path does not exist: {path}")
-        if path.is_dir():
-            files.update(child for child in path.rglob("*") if child.is_file())
-        else:
-            files.add(path)
+    scan = PublicScan()
+    try:
+        for path, name in sorted(working_files(args.paths).items()):
+            if path.is_symlink() or not path.is_file():
+                scan.report_error("working file", name)
+                continue
+            scan.visit("working file", name, path.read_bytes())
 
-    cjk_count = 0
-    private_path_count = 0
-    for path in sorted(files):
-        if path.is_symlink():
-            parser.error(f"public file is a symlink: {path}")
-        try:
-            contents = public_text(path)
-        except (OSError, ValueError) as exc:
-            parser.error(f"cannot read {path}: {exc}")
+        for entry in git_records("ls-files", "--stage", "-z"):
+            info, filename = entry.split(b"\t", 1)
+            mode, object_id, _stage = info.split()
+            scan.visit_blob("index", filename.decode("utf-8"), mode, object_id)
 
-        path_label = path.name if path.is_absolute() else str(path)
-        text = f"{path_label}\n{contents}"
-        cjk = len(CJK.findall(text))
-        private_paths = len(PRIVATE_PATH.findall(text))
-        if cjk or private_paths:
-            print(f"{path_label}: {cjk} CJK characters, {private_paths} private path matches")
-        cjk_count += cjk
-        private_path_count += private_paths
+        commits = reachable_commits()
+        for commit in commits:
+            metadata = git("cat-file", "commit", commit).decode("utf-8")
+            scan.report(f"commit metadata {commit[:8]}", "", findings(metadata))
+            for entry in git_records("ls-tree", "-r", "-z", commit):
+                info, filename = entry.split(b"\t", 1)
+                mode, _kind, object_id = info.split()
+                scan.visit_blob(f"history {commit[:8]}", filename.decode("utf-8"), mode, object_id)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        print("Public text scan could not read a required Git or file record.", file=sys.stderr)
+        return 1
 
-    print(
-        f"Public text scan: {len(files)} files, {cjk_count} CJK characters, "
-        f"{private_path_count} private path matches"
-    )
-    return bool(cjk_count or private_path_count)
+    print(f"Public text scan: {len(scan.files)} file versions, {len(commits)} commits, "
+          f"{describe(scan.counts)}, {scan.errors} unreadable files")
+    return int(any(scan.counts.values()) or bool(scan.errors))
 
 
 if __name__ == "__main__":
