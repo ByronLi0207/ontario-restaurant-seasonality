@@ -2,9 +2,13 @@
 
 Choose which months to stress-test in an Ontario restaurant budget using the median of each calendar month's within-year sales indices.
 
-Use the [editable budget worksheet](examples/annual-budget.xlsx) to compare monthly store sales with the provincial shares. The [one-page brief](examples/summary.pdf) follows a full-service February sales case into a dated cash schedule. Read the [full report in your browser](examples/report.md) or download the [report bundle](examples/report-bundle.zip) to keep both PDFs and their linked files together. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
+Use the [editable budget worksheet](examples/annual-budget.xlsx) to compare monthly store sales with the provincial shares. The [one-page brief](examples/summary.pdf) follows a full-service February sales case into a dated cash schedule. Read the [full report in your browser](examples/report.md) or download the [report bundle](examples/report-bundle.zip) to keep both PDFs and their linked files together. Open the [chart descriptions and tables](examples/chart-data.md) directly on GitHub. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
 
-![Median within-year monthly sales indices for two Ontario restaurant formats. December leads for full service. July and August are nearly tied for limited service. The chart data are linked below.](examples/seasonal-profile.png)
+<!-- BEGIN RELEASE PREVIEW -->
+
+![Median within-year monthly sales indices with observed ranges for two Ontario restaurant formats. The full-service median peaks in December. The limited-service median peaks in August, ahead of July by 0.24 index points.](examples/seasonal-profile.png)
+
+<!-- END RELEASE PREVIEW -->
 
 Each band shows the observed minimum and maximum across four years. Per-calendar-day indices count every calendar day, including days when stores may be closed. Use the provincial pattern to choose which months to test against your own sales and operating calendar.
 
@@ -35,7 +39,6 @@ Both per-calendar-day lows and the limited-service daily high hold when any one 
 - [Monthly nominal sales and both indices (CSV)](examples/monthly-sales.csv)
 - [Chart data with monthly and daily medians and ranges (CSV)](examples/seasonal-profile.csv)
 - [Full report (PDF)](examples/ontario-restaurant-seasonality.pdf)
-- [Text descriptions and tables for all three PDF charts](examples/chart-data.md)
 - [Annual and leave-one-year-out rankings for both formats (CSV)](examples/seasonal-ranks.csv)
 - [Source metadata and hashes (JSON)](examples/provenance.json)
 - [Portfolio description](examples/portfolio.md)
@@ -56,11 +59,17 @@ Open the [editable worksheet](examples/annual-budget.xlsx). Set the whole-dollar
 
 With the synthetic inputs and full-service format selected, February accounts for 6.4% of annual store sales (CAD $62,100 of CAD $969,000). Ontario's benchmark assigns February 6.9%, for a store difference of -0.5 percentage points. Use that gap to choose February for a cash stress test with the store's own cost and card settlement dates.
 
+![Synthetic full-service worksheet with editable sample inputs, February's 6.4% store share and 6.9% Ontario share highlighted, and a CAD 960,000 allocation with zero unallocated.](examples/annual-budget-preview.png)
+
 The worksheet normalizes rounded published shares. The CLI allocates from exact fractions. Rounding can move a dollar between months, as in the CAD $893,540 full-service and CAD $2,399,251 limited-service cases. The 12 allocations in each calculation still sum to the selected annual budget.
 
 The [annual budget CSV](examples/annual-budget.csv) is a static export that allocates CAD $960,000 across 12 months for each restaurant format. It displays rounded shares. The command uses exact shares, assigns leftover whole dollars by largest fractional remainder, and breaks exact ties by calendar order. The 12 dollar amounts sum to the chosen annual total for each format.
 
-For a standalone full-service February stress case, multiply the CAD $80,000 monthly baseline by the unrounded index divided by 100. Using 82.764750709… gives about CAD $66,211.80, which rounds to CAD $66,212. In the default CAD $960,000 fixed annual plan, February receives CAD $65,995 because its share uses the sum of all 12 median indices as the denominator.
+<!-- BEGIN RELEASE WORKED BUDGET -->
+
+For a standalone full-service February stress case, multiply the CAD $80,000 monthly baseline by the unrounded February index divided by 100. The index is about 82.764750709. The result is CAD $66,211.80 to the nearest cent and CAD $66,212 to the nearest dollar. In the default CAD $960,000 fixed annual plan, February receives CAD $65,995 because its share uses the sum of all 12 median indices as the denominator.
+
+<!-- END RELEASE WORKED BUDGET -->
 
 To regenerate the CSV allocations, set a whole-dollar annual amount in the command below. Both PDFs use the illustrative CAD $80,000 monthly baseline.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 from pypdf import PdfReader
 
-from scripts.readme_headlines import render_headlines
+from scripts import readme_headlines
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -149,7 +149,9 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
         for row in rankings
         if row["basis"] == "daily" and row["comparison"] == "omit_year"
     )
-    assert render_headlines(generation) in (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for block in readme_headlines.render_release_blocks(generation).values():
+        assert block in readme
 
     budget = _read_csv(generation / "annual-budget.csv")
     assert budget == _read_csv(EXAMPLES / "annual-budget.csv")
@@ -164,11 +166,31 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
         reported_share = sum(Decimal(row["annual_budget_share"]) for row in rows)
         assert abs(reported_share - 1) < Decimal("0.000000001")
 
-    february = next(row for row in budget if row["series"] == "full_service" and row["month"] == "02")
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    nominal_stress = round(800 * Decimal(february["monthly_median_index"]))
-    assert f"CAD ${nominal_stress:,}" in readme
-    assert f"CAD ${int(february['allocated_cad']):,}" in readme
+
+def test_readme_uses_exact_inputs_and_preserves_ties(tmp_path):
+    from data_report.analysis import PERIODS, SERIES
+
+    generation = tmp_path / "runs" / "release"
+    generation.mkdir(parents=True)
+    (tmp_path / "latest.json").write_text(
+        '{"generation": "runs/release"}', encoding="utf-8"
+    )
+    (generation / "provenance.json").write_text(
+        '{"retrieved_on": "2026-12-01"}', encoding="utf-8"
+    )
+    with (generation / "monthly-sales.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("series", "reference_month", "receipts_cad_thousands"))
+        for series in SERIES:
+            writer.writerows((series, f"{year}-{month:02d}", 1000) for year, month in PERIODS)
+
+    blocks = readme_headlines.render_release_blocks(tmp_path)
+
+    assert "December (100.0)" in blocks["findings"]
+    assert "All months tie for full service." in blocks["preview"]
+    assert "All months tie for limited service." in blocks["preview"]
+    assert "CAD $80,000 to the nearest dollar" in blocks["worked_budget"]
+    assert "February receives CAD $80,000" in blocks["worked_budget"]
 
 
 def test_chart_companion_matches_the_public_csvs():
