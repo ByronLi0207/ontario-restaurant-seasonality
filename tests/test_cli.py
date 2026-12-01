@@ -110,7 +110,7 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
     for name, page_count in ((REPORT, 7), (SUMMARY, 1)):
         text, links = _pdf_content(generation / "pdf" / name)
         assert len(text) == page_count
-        assert "Ontario" in " ".join(text)
+        assert "ontario" in " ".join(text).casefold()
         assert "Statistics Canada" in " ".join(text)
         assert "https://doi.org/10.25318/2110001901-eng" in links
         assert (text, links) == _pdf_content(EXAMPLES / name)
@@ -184,6 +184,8 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
     assert annual_leaders == ["07", "07", "08", "08"]
     assert by_group["limited_service", "monthly", "omit_year", "2025"]["highest_months"] == "07"
     assert by_group["full_service", "monthly", "omit_year", "2025"]["lowest_months"] == "01"
+    for year in ("2022", "2023", "2024", "2025"):
+        assert by_group["limited_service", "daily", "omit_year", year]["highest_months"] == "06"
     assert all(
         row["lowest_months"] == "01"
         for row in rankings

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Added an editable workbook for comparing synthetic store activity with
+  provincial monthly shares and reconciling a whole-dollar annual budget.
+- Added a browser-readable report and a reproducible download that keeps
+  the PDFs and linked companions together. CI stages it from a fresh build.
+- Expanded the brief's dated cash schedule and protected footer space when
+  several months tie.
+- Handled damaged compressed inputs with snapshot guidance. Extended the
+  public scan to cover workbook XML and figures and PDFs inside bundles.
+- Clarified the chart's historical ranges and calendar-day denominator, and
+  added checks for the limited-service June result after each year omission.
+
 - Added an opt-in live export of the exact source ZIP, with a digest check
   before publication. The refresh instructions use files from one generation.
 - Linked the PDF figures to offline HTML tables and linked the report to its

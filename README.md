@@ -2,9 +2,11 @@
 
 Choose which months to stress-test in an Ontario restaurant budget using the median of each calendar month's within-year sales indices.
 
-The [one-page brief](examples/summary.pdf) shows a full-service February sales and receipt scenario. The [generated annual budget sample](examples/annual-budget.csv) allocates a full year by month. Page 5 of the [full report](examples/ontario-restaurant-seasonality.pdf) works through two individual-month scenarios. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
+Use the [editable budget worksheet](examples/annual-budget.xlsx) to compare monthly store sales with the provincial shares. The [one-page brief](examples/summary.pdf) follows a full-service February sales case into a dated cash schedule. Read the [full report in your browser](examples/report.md) or download the [report bundle](examples/report-bundle.zip) to keep both PDFs and their linked files together. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
 
 ![Median within-year monthly sales indices for two Ontario restaurant formats. December leads for full service. July and August are nearly tied for limited service. The chart data are linked below.](examples/seasonal-profile.png)
+
+Each band shows the observed minimum and maximum across four years. Per-calendar-day indices count every calendar day, including days when stores may be closed. Use the provincial pattern to choose which months to test against your own sales and operating calendar.
 
 In the release snapshot retrieved on December 1, 2026, February had the lowest median monthly index for both formats (82.8 for full-service and 83.7 for limited-service, where 100 is the same year's average month). Each calendar-month median uses four values, one from each study year. December led the full-service monthly index (113.9). For limited-service, July had the highest median nominal monthly sales in dollars. August had the highest median monthly index (108.3), just 0.24 index points ahead of July. Leaving out 2025 moves the limited-service monthly-index peak to July and the full-service monthly-index low to January.
 
@@ -20,6 +22,7 @@ January had the lowest median per-calendar-day index for both formats (82.6 for 
 - [Monthly nominal sales and both indices (CSV)](examples/monthly-sales.csv)
 - [Chart data with monthly and daily medians and ranges (CSV)](examples/seasonal-profile.csv)
 - [Text descriptions and tables for all three charts](examples/chart-data.md)
+- [Full report (PDF)](examples/ontario-restaurant-seasonality.pdf)
 - [Annual and leave-one-year-out rankings for both formats (CSV)](examples/seasonal-ranks.csv)
 - [Source metadata and hashes (JSON)](examples/provenance.json)
 - [Portfolio description](examples/portfolio.md)
@@ -32,9 +35,11 @@ Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) an
 uv run --locked python -m data_report --snapshot
 ```
 
-The first run installs the locked dependencies. The HTML chart companion and budget CSV are included beside the PDFs so the PDF links can be opened with the files together. To refresh the separate Markdown chart companion in `examples/`, follow the [contributor refresh steps](CONTRIBUTING.md#refresh-the-release-data).
+The first run installs the locked dependencies. The HTML chart companion and budget CSV are included beside the PDFs so the PDF links can be opened with the files together. To stage the browser report and ZIP from one completed build, follow the [contributor refresh steps](CONTRIBUTING.md#refresh-the-release-data).
 
 ## Allocate a fixed annual sales budget
+
+Open the [editable worksheet](examples/annual-budget.xlsx). Set the whole-dollar annual budget in B4 within the limit shown in G5, select a restaurant format in D4, and replace the synthetic monthly sales and days open in B9:C20 with your own figures. Compare your monthly sales shares with the provincial shares and review your sales per open day. The worksheet normalizes the published rounded shares and recalculates the 12 whole-dollar allocations to the selected annual total.
 
 The [annual budget CSV](examples/annual-budget.csv) is a static export that allocates CAD $960,000 across 12 months for each restaurant format. It displays rounded shares. The command uses exact shares, assigns leftover whole dollars by largest fractional remainder, and breaks exact ties by calendar order. The 12 dollar amounts sum to the chosen annual total for each format.
 

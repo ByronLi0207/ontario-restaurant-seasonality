@@ -17,7 +17,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Paragraph
+from reportlab.platypus import KeepInFrame, Paragraph, Spacer, Table, TableStyle
 
 from .analysis import MONTHS, SERIES, YEARS, SeriesAnalysis, leave_one_year_out, month_extrema
 
@@ -41,6 +41,7 @@ WHITE = "#FFFFFF"
 WIDTH, HEIGHT = letter
 MARGIN = 54
 CONTENT = WIDTH - 2 * MARGIN
+FOOTER_TOP = 739
 EXAMPLE_MONTHLY_BASELINE_CAD = 80_000
 MONTH_NAMES = (
     "January", "February", "March", "April", "May", "June",
@@ -51,6 +52,18 @@ LABELS = {"full_service": "Full-service", "limited_service": "Limited-service"}
 SERIES_COLOURS = {"full_service": BLUE, "limited_service": ORANGE}
 LINE_STYLES = {"full_service": "-", "limited_service": "--"}
 Results = Mapping[str, SeriesAnalysis]
+
+
+def _paragraph(text, *, size=12, leading=None, bold=False, colour=INK):
+    style = ParagraphStyle(
+        "report",
+        fontName="Helvetica-Bold" if bold else "Helvetica",
+        fontSize=size,
+        leading=leading or size * 1.35,
+        textColor=colors.HexColor(colour),
+        alignment=TA_LEFT,
+    )
+    return Paragraph(text, style)
 
 
 class Page:
@@ -64,15 +77,7 @@ class Page:
 
     def text(self, text, top, *, x=MARGIN, width=CONTENT, size=12, leading=None,
              bold=False, colour=INK):
-        style = ParagraphStyle(
-            "report",
-            fontName="Helvetica-Bold" if bold else "Helvetica",
-            fontSize=size,
-            leading=leading or size * 1.35,
-            textColor=colors.HexColor(colour),
-            alignment=TA_LEFT,
-        )
-        paragraph = Paragraph(text, style)
+        paragraph = _paragraph(text, size=size, leading=leading, bold=bold, colour=colour)
         _, height = paragraph.wrap(width, HEIGHT)
         paragraph.drawOn(self.pdf, x, HEIGHT - top - height)
         return top + height
@@ -98,7 +103,7 @@ class Page:
         return self.text(deck, bottom + 9, size=11.5, colour=MUTED) + 20
 
     def footer(self, number, total):
-        self.bar(739)
+        self.bar(FOOTER_TOP)
         self.text(TITLE.upper(), 749, size=8, bold=True, colour=MUTED)
         self.text(f"{number} / {total}", 749, x=WIDTH - MARGIN - 24, width=28,
                   size=8, colour=MUTED)
@@ -635,21 +640,74 @@ def _limitations(page, results, provenance):
     page.footer(7, 7)
 
 
-def _write_summary(results, provenance, destination):
-    page = Page(destination, f"{TITLE} - One-page brief")
-    page.text("ONE-PAGE BRIEF  /  ONTARIO RESTAURANTS", 53, size=10, bold=True, colour=BLUE)
-    page.bar(73)
-    top = page.text("Plan for the sales calendar", 94, size=35, leading=40, bold=True)
-    top = page.text("A benchmark for independent restaurant operators | 2022-2025",
-                    top + 8, size=13, colour=MUTED) + 21
-    page.box(MARGIN, top, CONTENT, 80, colour=INK)
-    page.text("Use your own sales to start the budget.", top + 13,
-              x=MARGIN + 17, width=CONTENT - 34, size=15, bold=True, colour=WHITE)
-    page.text("Use the provincial pattern to pick slower and busier months to test "
-              "before you set hiring, hours or inventory commitments.",
-              top + 39, x=MARGIN + 17, width=CONTENT - 34, size=11.5, colour=WHITE)
+def _brief_note(title, body, *, space_after=10):
+    return [
+        _paragraph(title, size=13.5, leading=17, bold=True),
+        Spacer(1, 2),
+        _paragraph(body, size=11, leading=14),
+        Spacer(1, space_after),
+    ]
 
-    top += 99
+
+def _cash_schedule(february_index):
+    scenario = _scenario_sales(february_index)
+    cash_share = Fraction(1, 5)
+    card_fee = Fraction(1, 50)
+    february_cash = round(scenario * cash_share)
+    february_card = round(scenario * (1 - cash_share) * (1 - card_fee))
+    january_card_sales = 32_000
+    january_settlement = round(january_card_sales * (1 - card_fee))
+    opening_cash = 12_000
+    payroll = 25_000
+    after_settlement = opening_cash + january_settlement
+    after_payroll = after_settlement - payroll
+
+    body = (
+        f"Multiply a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} monthly baseline by the unrounded "
+        f"February index divided by 100 to get about CAD ${scenario:,} in nominal sales. "
+        "Assume 20% cash and 80% card with a 2% card fee and next-month settlement on day 2. "
+        f"Expected collections from February sales are CAD ${february_cash:,} in February "
+        f"and CAD ${february_card:,} on March 2."
+    )
+    table = Table(
+        [
+            ("Date", "February cash schedule", "Change (CAD)", "Balance (CAD)"),
+            ("Feb 1", "Opening cash", "", f"${opening_cash:,}"),
+            ("Feb 2", "January card settlement (net)", f"+${january_settlement:,}",
+             f"${after_settlement:,}"),
+            ("Feb 15", "Payroll", f"-${payroll:,}", f"${after_payroll:,}"),
+            ("Feb 28", "Cash collections from February sales", f"+${february_cash:,}",
+             f"${after_payroll + february_cash:,}"),
+        ],
+        colWidths=(60, 240, 98, 106),
+        style=TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(INK)),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(WHITE)),
+            ("TEXTCOLOR", (0, 1), (-1, -1), colors.HexColor(INK)),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 10),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor(PANEL), colors.white]),
+        ]),
+    )
+    return [
+        *_brief_note("Worked full-service scenario", body, space_after=5),
+        _paragraph(
+            f"This schedule assumes CAD ${january_card_sales:,} in January card sales before "
+            "fees and groups February cash collections at month-end. It shows the balance after "
+            "each listed cash movement.",
+            size=10, leading=12.5, colour=MUTED,
+        ),
+        Spacer(1, 5),
+        table,
+        Spacer(1, 10),
+    ]
+
+
+def _brief_body(results, provenance):
+    content = []
     for series in SERIES:
         low, high, low_value, high_value = _profile_labels(results, series)
         title = {"full_service": "Full-service restaurants",
@@ -660,7 +718,7 @@ def _write_summary(results, provenance, destination):
         else:
             headline = (f"Monthly median index low: {_ranked_months(low)} ({_pct_change(low_value)}). "
                         f"High: {_ranked_months(high)} ({_pct_change(high_value)}).")
-        top = page.note(title, headline, top) + 12
+        content.extend(_brief_note(title, headline))
     limited = results["limited_service"]
     peak_pair = _peak_pair(limited)
     comparison = ""
@@ -670,9 +728,14 @@ def _write_summary(results, provenance, destination):
         omission = _monthly_omission_note(limited, "high", "the monthly index high")
         comparison = (f" For limited service, {first} led {second} by "
                       f"{_decimal(gap, 2)} monthly index points. {omission}")
-    top = page.text("First compare each month's sales with its own year's average month. "
-                    f"Then use the median of the four years' index values.{comparison}",
-                    top - 3, size=10.5, colour=MUTED) + 14
+    content.extend([
+        _paragraph(
+            "First compare each month's sales with its own year's average month. "
+            f"Then use the median of the four years' index values.{comparison}",
+            size=10.5, leading=13, colour=MUTED,
+        ),
+        Spacer(1, 10),
+    ])
     daily_low = [_profile_extrema(results[series].daily_profile).low for series in SERIES]
     full_daily, limited_daily = map(_ranked_months, daily_low)
     daily_comparison = (
@@ -681,33 +744,44 @@ def _write_summary(results, provenance, destination):
         else f"Lowest median per-calendar-day index: {full_daily} for full-service "
              f"and {limited_daily} for limited-service."
     )
-    top = page.note("Why count the days?",
-                    f"{daily_comparison} Use your own transactions per day open for staffing.",
-                    top) + 13
-    full_profile = results["full_service"].monthly_profile
-    example_month = _profile_extrema(full_profile).low[0]
-    scenario = _scenario_sales(full_profile[example_month].median)
-    cash_share = Fraction(1, 5)
-    card_fee = Fraction(1, 50)
-    cash_receipt = round(scenario * cash_share)
-    card_receipt = round(scenario * (1 - cash_share) * (1 - card_fee))
-    top = page.note("Worked full-service scenario",
-                    f"A CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} monthly baseline times the unrounded "
-                    f"{_month_name(example_month)} index divided by 100 gives about CAD ${scenario:,} "
-                    f"in nominal sales. Assume {round(cash_share * 100)}% cash and "
-                    f"{round((1 - cash_share) * 100)}% card with a {round(card_fee * 100)}% card fee. "
-                    "Assume all card sales settle on day 2 of the next month. "
-                    f"Expected receipts are about CAD ${cash_receipt:,} during the sales month and "
-                    f"CAD ${card_receipt:,} at card settlement. "
-                    "Add opening cash and subtract dated outflows to estimate cash available.",
-                    top) + 12
-    top = page.text("These nominal sales figures combine different restaurants across Ontario "
-                    "and include price changes. They describe four past years. Your neighbourhood "
-                    "and store may follow a different calendar.", top, size=10.5, colour=MUTED)
-    top = page.text(f"Data retrieved {provenance['retrieved_on']} (UTC).",
-                    top + 9, size=9, colour=MUTED)
+    content.extend(_brief_note(
+        "Why count the days?",
+        f"{daily_comparison} Use your own transactions per day open for staffing.",
+    ))
+    content.extend(_cash_schedule(results["full_service"].monthly_profile[2].median))
+    content.extend([
+        _paragraph(
+            "Provincial nominal sales include price changes and cover four past years. "
+            "Use your store's actual receipts and outflow dates for cash planning.",
+            size=10, leading=12.5, colour=MUTED,
+        ),
+        Spacer(1, 6),
+        _paragraph(f"Data retrieved {provenance['retrieved_on']} (UTC).", size=9, colour=MUTED),
+        Spacer(1, 7),
+    ])
     attribution = f'<link href="{TABLE_URL}" color="{BLUE}">{ATTRIBUTION}</link>'
-    page.text(attribution, top + 13, size=9, colour=MUTED)
+    content.append(_paragraph(attribution, size=9, leading=11, colour=MUTED))
+    return content
+
+
+def _write_summary(results, provenance, destination):
+    page = Page(destination, f"{TITLE} - One-page brief")
+    page.text("ONE-PAGE BRIEF  /  ONTARIO RESTAURANTS", 47, size=10, bold=True, colour=BLUE)
+    page.bar(66)
+    top = page.text("Plan for the sales calendar", 83, size=35, leading=40, bold=True)
+    top = page.text("A benchmark for independent restaurant operators | 2022-2025",
+                    top + 5, size=13, colour=MUTED) + 13
+    page.box(MARGIN, top, CONTENT, 61, colour=INK)
+    page.text("Use your own sales to start the budget.", top + 11,
+              x=MARGIN + 17, width=CONTENT - 34, size=15, bold=True, colour=WHITE)
+    page.text("Use the provincial pattern to choose months worth testing against store records.",
+              top + 35, x=MARGIN + 17, width=CONTENT - 34, size=11.5, colour=WHITE)
+
+    top += 76
+    max_height = FOOTER_TOP - top - 12
+    body = KeepInFrame(CONTENT, max_height, _brief_body(results, provenance), mode="shrink")
+    _, height = body.wrapOn(page.pdf, CONTENT, max_height)
+    body.drawOn(page.pdf, MARGIN, HEIGHT - top - height)
     page.footer(1, 1)
     page.save()
 

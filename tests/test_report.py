@@ -4,10 +4,14 @@ from data_report.analysis import PERIODS, SERIES, analyze
 from data_report.report import write_reports
 
 
-def _render(tmp_path, monthly_sales, *, alternate_sales=None, publication_counts=None):
+def _render(tmp_path, monthly_sales, *, alternate_sales=None, limited_sales=None,
+            publication_counts=None):
     inputs = {
         series: {
-            (year, month): (alternate_sales if alternate_sales and year % 2 else monthly_sales)[month - 1]
+            (year, month): (
+                limited_sales if series == "limited_service" and limited_sales else
+                alternate_sales if alternate_sales and year % 2 else monthly_sales
+            )[month - 1]
             for year, month in PERIODS
         }
         for series in SERIES
@@ -64,20 +68,36 @@ def test_tied_extrema_appear_in_cover_table_and_brief(tmp_path):
 
 
 def test_worked_scenario_uses_the_unrounded_index_in_both_pdfs(tmp_path):
-    report, summary = _render(tmp_path, [91] + [100] * 11)
+    report, summary = _render(tmp_path, [100, 91] + [100] * 10)
     budget_page = _text(report.pages[4])
     one_page = _text(summary.pages[0])
 
     assert "Median index (rounded)" in budget_page
     assert "Dollar amounts use unrounded indices" in budget_page
-    assert "January 91.7 $73,350" in budget_page
+    assert "February 91.7 $73,350" in budget_page
     assert "Worked full-service scenario" in one_page
-    assert "January" in one_page and "$80,000" in one_page
+    assert "February" in one_page and "$80,000" in one_page
     assert "CAD $73,350 in nominal sales" in one_page
-    assert "card settlement" in one_page
     assert "20% cash and 80% card with a 2% card fee" in one_page
-    assert "expected receipts" in one_page.lower()
-    assert "CAD $14,670 during the sales month" in one_page
-    assert "Assume all card sales settle on day 2 of the next month" in one_page
-    assert "CAD $57,506 at card settlement" in one_page
-    assert "opening cash and subtract dated outflows" in one_page
+    assert "Expected collections from February sales" in one_page
+    assert "CAD $14,670 in February" in one_page
+    assert "CAD $57,506 on March 2" in one_page
+    assert "Feb 1 Opening cash $12,000" in one_page
+    assert "Feb 2 January card settlement (net) +$31,360 $43,360" in one_page
+    assert "Feb 15 Payroll -$25,000 $18,360" in one_page
+    assert "Feb 28 Cash collections from February sales +$14,670 $33,030" in one_page
+
+
+def test_many_tied_months_keep_the_brief_attribution_above_the_footer(tmp_path):
+    _, summary = _render(tmp_path, [90] * 10 + [110, 110],
+                         limited_sales=[90] * 10 + [110, 120])
+    page = summary.pages[0]
+    assert "Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct" in _text(page)
+    attribution_positions = [
+        float(annotation.get_object()["/Rect"][1])
+        for annotation in page["/Annots"]
+        if annotation.get_object().get("/A", {}).get("/URI") == "https://doi.org/10.25318/2110001901-eng"
+    ]
+    footer_y = float(page.mediabox.height) - 739
+    assert attribution_positions
+    assert min(attribution_positions) > footer_y + 6

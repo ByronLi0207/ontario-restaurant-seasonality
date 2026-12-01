@@ -61,8 +61,10 @@ jobs:
               assert (generation / name).stat().st_size > 0, name
           print("Verified complete output generation.")
           PY
+      - name: Stage public examples from the generated report
+        run: uv run --locked python scripts/package_report.py output/ci --examples-dir output/staged
       - name: Check public text
-        run: uv run --locked python scripts/check_public_text.py output/ci
+        run: uv run --locked python scripts/check_public_text.py output/ci output/staged
       - name: Check live download on manual runs
         if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux' && matrix.python-version == '3.12'
         run: |
