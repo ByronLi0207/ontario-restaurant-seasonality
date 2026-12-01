@@ -9,7 +9,35 @@ uv run --locked python -m data_report --snapshot --output-dir output/ci
 uv run --locked python scripts/check_public_text.py output/ci
 ```
 
-GitHub Actions runs the snapshot workflow on Ubuntu with Python 3.9, 3.12, and 3.13 and on Windows with Python 3.12. The Windows job verifies that the snapshot keeps its LF bytes with Git CRLF conversion enabled. Manual workflow runs also test live download on Ubuntu.
+GitHub Actions runs the snapshot workflow on Ubuntu with Python 3.9 through 3.13 and on Windows with Python 3.12. The Windows job verifies that the snapshot keeps its LF bytes with Git CRLF conversion enabled. Manual workflow runs also test live download on Ubuntu.
+
+## Verify the release extraction
+
+Snapshot mode checks the bundled CSV against its recorded digest. To check the
+upstream extraction, download the English CSV ZIP using the URL in
+`data/snapshot.json` and save it as `output/21100019-eng.zip`. If Statistics
+Canada has revised the archive, use a saved copy from the recorded retrieval
+date. The live URL serves the current ZIP.
+
+```sh
+uv run --locked python - <<'PY'
+from datetime import date
+from hashlib import sha256
+from pathlib import Path
+import json
+
+from data_report.data import SNAPSHOT_NAME, dataset_from_archive
+
+metadata = json.loads(Path("data/snapshot.json").read_text(encoding="utf-8"))
+payload = Path("output/21100019-eng.zip").read_bytes()
+if sha256(payload).hexdigest() != metadata["source_zip_sha256"]:
+    raise SystemExit("The ZIP differs from the recorded release archive.")
+result = dataset_from_archive(payload, date.fromisoformat(metadata["retrieved_on"]))
+assert result.provenance == metadata
+assert result.normalized_csv == Path("data", SNAPSHOT_NAME).read_bytes()
+print("Verified the release ZIP and the normalized snapshot.")
+PY
+```
 
 ## Refresh the release data
 

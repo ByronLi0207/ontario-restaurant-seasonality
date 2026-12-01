@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Kept index ratios exact through median and ranking calculations so
+  mathematically equal results share the same rank.
+- Distinguished nominal-dollar, monthly-index, and per-calendar-day-index
+  rankings. Clarified flat medians, individual-month stress scenarios, and
+  how to allocate a fixed annual budget.
+- Added the data vintage to the standalone brief and documented how to
+  verify the release extraction against the original source ZIP.
+- Updated the locked plotting dependencies by Python version to remove
+  deprecation warnings. Extended Ubuntu CI to all five supported versions.
+
 - Preserved preliminary and revised source symbols independently of quality
   grades. Updated the bundled schema from the original archive while keeping
   earlier snapshots readable.

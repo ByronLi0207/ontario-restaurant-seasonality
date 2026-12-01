@@ -27,6 +27,10 @@ REPORT_FILES = (
 )
 
 
+def _index_text(value):
+    return f"{float(round(value, 6)):.6f}"
+
+
 def _write_monthly(path, results, dataset):
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
@@ -39,7 +43,7 @@ def _write_monthly(path, results, dataset):
                 symbol = dataset.publication_symbols[series, period]
                 writer.writerow((
                     f"{year}-{month:02d}", series, result.sales[period], dataset.quality[series, period],
-                    f"{result.monthly_index[period]:.6f}", f"{result.daily_index[period]:.6f}",
+                    _index_text(result.monthly_index[period]), _index_text(result.daily_index[period]),
                     "unknown" if symbol is None else symbol,
                 ))
 
@@ -57,7 +61,7 @@ def _write_profile(path, results):
                     monthly.median, monthly.minimum, monthly.maximum,
                     daily.median, daily.minimum, daily.maximum,
                 )
-                writer.writerow((f"{month:02d}", series, *(f"{score:.6f}" for score in scores)))
+                writer.writerow((f"{month:02d}", series, *map(_index_text, scores)))
 
 
 def _write_ranks(path, results):

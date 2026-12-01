@@ -3,7 +3,9 @@
 from calendar import isleap, monthrange
 from collections.abc import Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 from statistics import median
+from typing import Union
 
 
 YEARS = (2022, 2023, 2024, 2025)
@@ -17,9 +19,9 @@ _PERIOD_SET = frozenset(PERIODS)
 class MonthSummary:
     """Median and observed bounds across the four years."""
 
-    median: float
-    minimum: float
-    maximum: float
+    median: Fraction
+    minimum: Fraction
+    maximum: Fraction
 
 
 @dataclass(frozen=True)
@@ -28,8 +30,8 @@ class SeriesAnalysis:
 
     sales: dict[tuple[int, int], int]
     annual_totals: dict[int, int]
-    monthly_index: dict[tuple[int, int], float]
-    daily_index: dict[tuple[int, int], float]
+    monthly_index: dict[tuple[int, int], Fraction]
+    daily_index: dict[tuple[int, int], Fraction]
     monthly_profile: dict[int, MonthSummary]
     daily_profile: dict[int, MonthSummary]
 
@@ -42,7 +44,7 @@ class MonthExtrema:
     high: tuple[int, ...]
 
 
-def month_extrema(values: Mapping[int, float]) -> MonthExtrema:
+def month_extrema(values: Mapping[int, Union[Fraction, float]]) -> MonthExtrema:
     low = min(values.values())
     high = max(values.values())
     months = sorted(values)
@@ -52,7 +54,7 @@ def month_extrema(values: Mapping[int, float]) -> MonthExtrema:
     )
 
 
-def leave_one_year_out(index: Mapping[tuple[int, int], float]) -> dict[int, MonthExtrema]:
+def leave_one_year_out(index: Mapping[tuple[int, int], Fraction]) -> dict[int, MonthExtrema]:
     """Recompute median month ranks with each of the four study years omitted."""
     rankings = {}
     for omitted in YEARS:
@@ -62,7 +64,7 @@ def leave_one_year_out(index: Mapping[tuple[int, int], float]) -> dict[int, Mont
     return rankings
 
 
-def _calendar_profile(index: Mapping[tuple[int, int], float]) -> dict[int, MonthSummary]:
+def _calendar_profile(index: Mapping[tuple[int, int], Fraction]) -> dict[int, MonthSummary]:
     profile = {}
     for month in MONTHS:
         observations = [index[year, month] for year in YEARS]
@@ -99,6 +101,7 @@ def analyze(sales: Mapping[str, Mapping[tuple[int, int], int]]) -> dict[str, Ser
 
     Both series need all 48 months, with positive integer values in CAD thousands.
     An invalid grid raises ValueError rather than silently changing a denominator.
+    Index calculations retain exact ratios so equal medians rank together.
     """
     if not isinstance(sales, Mapping) or set(sales) != set(SERIES):
         raise ValueError("Expected exactly the full_service and limited_service series")
@@ -112,9 +115,9 @@ def analyze(sales: Mapping[str, Mapping[tuple[int, int], int]]) -> dict[str, Ser
         for (year, month), value in values.items():
             days_in_year = 366 if isleap(year) else 365
             days_in_month = monthrange(year, month)[1]
-            monthly_index[year, month] = 100 * 12 * value / annual_totals[year]
-            daily_index[year, month] = (
-                100 * days_in_year * value / (annual_totals[year] * days_in_month)
+            monthly_index[year, month] = Fraction(100 * 12 * value, annual_totals[year])
+            daily_index[year, month] = Fraction(
+                100 * days_in_year * value, annual_totals[year] * days_in_month
             )
         results[series] = SeriesAnalysis(
             sales=values,

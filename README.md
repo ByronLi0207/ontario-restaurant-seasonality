@@ -1,21 +1,21 @@
 # Ontario Restaurant Sales Seasonality
 
-A reproducible analysis of when full-service restaurants and limited-service eating places in Ontario record their strongest and weakest monthly sales.
+A reproducible analysis of Ontario restaurant seasonality using the median of each calendar month's within-year sales indices.
 
-The [one-page brief](examples/summary.pdf) and [full report](examples/ontario-restaurant-seasonality.pdf) show how an Ontario operator can use the provincial results to test a sales budget. The report uses an illustrative CAD $80,000 monthly sales baseline. Apply the historical index to sales scenarios, then use your store's collection and card-settlement dates to estimate cash inflows. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
+The [one-page brief](examples/summary.pdf) and [full report](examples/ontario-restaurant-seasonality.pdf) show how an Ontario operator can stress-test individual months using a CAD $80,000 monthly sales baseline. To allocate a fixed annual sales budget, use each month's median index divided by the sum of the 12 median indices as its budget share. Use your store's collection and card-settlement dates to estimate when cash will arrive. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
 
-![Seasonal sales chart for two Ontario restaurant formats. Full-service sales reach a December high. Limited-service sales in July and August are nearly tied. The chart data are linked below.](examples/seasonal-profile.png)
+![Median within-year monthly sales indices for two Ontario restaurant formats. December leads for full service. July and August are nearly tied for limited service. The chart data are linked below.](examples/seasonal-profile.png)
 
-In the release snapshot retrieved on December 1, 2026, February had the lowest median monthly sales index for both formats (82.8 for full-service and 83.7 for limited-service, where 100 is the same year's average month). December led for full-service (113.9). For limited-service, August (108.3) led July by just 0.24 index points. Leaving out 2025 moves the limited-service peak to July and the full-service low to January.
+In the release snapshot retrieved on December 1, 2026, February had the lowest median monthly index for both formats (82.8 for full-service and 83.7 for limited-service, where 100 is the same year's average month). December led the full-service monthly index (113.9). For limited-service, July had the highest median nominal monthly sales in dollars. August had the highest median monthly index (108.3), just 0.24 index points ahead of July. Leaving out 2025 moves the limited-service monthly-index peak to July and the full-service monthly-index low to January.
 
-| Year | Limited-service monthly leader in that year | Leader after omitting that year |
+| Year | Limited-service monthly-index leader in that year | Median monthly-index leader after omitting that year |
 | --- | --- | --- |
 | 2022 | July | August |
 | 2023 | July | August |
 | 2024 | August | August |
 | 2025 | August | July |
 
-On a per-calendar-day basis, January had the lowest median for both formats (82.6 for full-service and 86.3 for limited-service, where 100 is the same year's average day). Both January lows hold when any one year is omitted.
+January had the lowest median per-calendar-day index for both formats (82.6 for full-service and 86.3 for limited-service, where 100 is the same year's average day). June had the highest median per-calendar-day index for limited service (107.0). Both January lows and the limited-service June high hold when any one year is omitted.
 
 - [Monthly nominal sales and both indices (CSV)](examples/monthly-sales.csv)
 - [Chart data with monthly and daily medians and ranges (CSV)](examples/seasonal-profile.csv)

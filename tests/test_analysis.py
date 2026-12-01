@@ -1,4 +1,5 @@
 import calendar
+from fractions import Fraction
 from statistics import mean
 
 import pytest
@@ -82,6 +83,21 @@ def test_month_extrema_preserve_tied_months_in_calendar_order():
     ranking = month_extrema({4: 90.0, 3: 110.0, 2: 90.0, 1: 110.0})
     assert ranking.low == (2, 4)
     assert ranking.high == (1, 3)
+
+
+def test_different_yearly_indices_can_have_the_same_exact_median(sales):
+    full = sales["full_service"]
+    pairs = ((10_100, 10_100), (10_300, 10_301), (10_702, 10_701), (10_900, 10_900))
+    for year, (january, february) in zip(YEARS, pairs):
+        full[year, 1] = january
+        full[year, 2] = february
+        full[year, 3] = 30_000 - january - february
+
+    result = analyze(sales)["full_service"]
+    medians = {month: summary.median for month, summary in result.monthly_profile.items()}
+
+    assert month_extrema(medians).high == (1, 2)
+    assert medians[1] == medians[2] == Fraction(10_501, 100)
 
 
 def test_omitting_a_year_can_reverse_the_median_rank(sales):

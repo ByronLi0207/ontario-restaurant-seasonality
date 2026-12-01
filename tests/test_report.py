@@ -4,13 +4,16 @@ from data_report.analysis import PERIODS, SERIES, analyze
 from data_report.report import write_reports
 
 
-def _render(tmp_path, monthly_sales):
+def _render(tmp_path, monthly_sales, *, alternate_sales=None, publication_counts=None):
     inputs = {
-        series: {(year, month): monthly_sales[month - 1] for year, month in PERIODS}
+        series: {
+            (year, month): (alternate_sales if alternate_sales and year % 2 else monthly_sales)[month - 1]
+            for year, month in PERIODS
+        }
         for series in SERIES
     }
     write_reports(
-        analyze(inputs), {"retrieved_on": "2026-12-01"},
+        analyze(inputs), {"retrieved_on": "2026-12-01", "publication_symbol_counts": publication_counts},
         tmp_path, tmp_path / "profile.png",
     )
     report = PdfReader(tmp_path / "ontario-restaurant-seasonality.pdf")
@@ -25,19 +28,28 @@ def _text(page):
 
 
 def test_flat_series_reports_all_months_instead_of_one_twice(tmp_path):
-    report, summary = _render(tmp_path, [100] * 12)
-    assert "All 12 months share the same monthly index" in _text(report.pages[0])
+    report, summary = _render(tmp_path, [90, 110] + [100] * 10,
+                              alternate_sales=[110, 90] + [100] * 10)
+    assert "All 12 monthly median indices equal 100" in _text(report.pages[0])
     assert "All months" in _text(report.pages[2])
-    assert "All 12 months were at the yearly monthly average" in _text(summary.pages[0])
+    assert "All 12 monthly median indices equal 100" in _text(summary.pages[0])
+    assert "Individual years can still vary." in _text(summary.pages[0])
     assert "card settlement" in _text(summary.pages[0])
+    assert "Data retrieved 2026-12-01 (UTC)" in _text(summary.pages[0])
+    assert "Publication symbols unknown" in _text(report.pages[5])
 
 
 def test_tied_extrema_appear_in_cover_table_and_brief(tmp_path):
-    report, summary = _render(tmp_path, [90, 90, 100, 100, 100, 100, 110, 110, 100, 100, 100, 100])
+    report, summary = _render(tmp_path, [90, 90, 100, 100, 100, 100, 110, 110, 100, 100, 100, 100],
+                              publication_counts={"p": 2, "r": 1})
 
     for page in (report.pages[0], report.pages[2], summary.pages[0]):
         assert "January and February" in _text(page)
         assert "July and August" in _text(page)
     assert [report.get_destination_page_number(item) for item in report.outline] == list(range(7))
-    assert "January" in _text(report.pages[3])
+    assert "Lowest median per-calendar-day index" in _text(report.pages[3])
+    assert "Lowest median per-calendar-day index" in _text(summary.pages[0])
     assert "nominal sales" in _text(report.pages[1]).lower()
+    assert "individual month stress tests" in _text(report.pages[4])
+    assert "sum of all 12" in _text(report.pages[4])
+    assert "Preliminary: 2. Revised: 1." in _text(report.pages[5])

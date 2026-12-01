@@ -138,3 +138,12 @@ def test_rank_export_preserves_ties(tmp_path):
     first = _read_csv(target)[0]
     every_month = "|".join(f"{month:02d}" for month in range(1, 13))
     assert first["lowest_months"] == first["highest_months"] == every_month
+
+
+def test_index_export_rounds_exact_fraction_halfway_values():
+    from fractions import Fraction
+
+    from data_report.__main__ import _index_text
+
+    assert _index_text(Fraction(1_000_000_005, 10_000_000)) == "100.000000"
+    assert _index_text(Fraction(1_000_000_015, 10_000_000)) == "100.000002"

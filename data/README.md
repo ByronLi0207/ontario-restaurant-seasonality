@@ -20,7 +20,9 @@ present. Legacy snapshots that lacked the symbol column are still readable,
 with their original digest and unknown publication symbols.
 
 The upstream table is revised. A live download can legitimately differ, even
-within this fixed historical period.
+within this fixed historical period. Snapshot mode verifies and reproduces the
+bundled slice. To verify its extraction from the dated upstream archive, compare
+the ZIP digest and rerun the extraction using the [contributor instructions](../CONTRIBUTING.md#verify-the-release-extraction).
 
 Source: Statistics Canada, Monthly survey of food services and drinking
 places (Table 21-10-0019-01), January 2022 to December 2025. Reproduced
