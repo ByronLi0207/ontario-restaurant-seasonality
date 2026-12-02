@@ -1,5 +1,25 @@
 # Ontario Restaurant Sales Seasonality
 
+Restaurant owners and finance teams can use this Ontario sales benchmark to choose which months to stress-test and split an annual sales budget into monthly targets.
+
+<img src="docs/portfolio/cover.png" alt="Ontario restaurant sales seasonality chart with a February full-service index of 82.8 and a sample February budget allocation of CAD $65,995" width="420">
+
+**Release finding.** February had the lowest median full-service monthly sales index, **82.8** against a same-year average of **100**. The [seasonal profile CSV](examples/seasonal-profile.csv) records that index. The [annual budget CSV](examples/annual-budget.csv) allocates **CAD $65,995** to February in an illustrative **CAD $960,000** full-service plan.
+
+## Quick start
+
+Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.9–3.13 before rebuilding the examples from the bundled snapshot.
+
+```sh
+git clone https://github.com/ByronLi0207/ontario-restaurant-seasonality.git
+cd ontario-restaurant-seasonality
+uv run --locked python -m data_report --snapshot
+```
+
+Open the generated `pdf/summary.pdf` in the printed output directory or read the [published one-page brief](examples/summary.pdf).
+
+## Benchmark overview
+
 Choose which months to stress-test in an Ontario restaurant budget using the median of each calendar month's within-year sales indices.
 
 Use the [editable budget worksheet](examples/annual-budget.xlsx) to compare monthly store sales with the provincial shares. The [one-page brief](examples/summary.pdf) follows a full-service February sales case into a dated cash schedule. Read the [full report in your browser](examples/report.md) or download the [report bundle](examples/report-bundle.zip) to keep both PDFs and their linked files together. Open the [chart descriptions and tables](examples/chart-data.md) directly on GitHub. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
