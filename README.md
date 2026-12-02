@@ -1,12 +1,12 @@
-# Ontario Restaurant Sales Seasonality
+# Ontario Restaurant Sales Seasonality: A monthly budget benchmark
 
-Restaurant owners and finance teams can use this Ontario sales benchmark to choose which months to stress-test and split an annual sales budget into monthly targets.
+<img src="docs/portfolio/cover.png" alt="Ontario restaurant sales lines from January to December, with the full-service February low labeled 82.8" width="540">
 
-<img src="docs/portfolio/cover.png" alt="Ontario restaurant sales seasonality chart with a February full-service index of 82.8 and a sample February budget allocation of CAD $65,995" width="420">
+<sub>Median monthly sales indices for Ontario restaurants from 2022 to 2025. An index of 100 represents the same year's average month.</sub>
 
-**Release finding.** February had the lowest median full-service monthly sales index, **82.8** against a same-year average of **100**. The [seasonal profile CSV](examples/seasonal-profile.csv) records that index. The [annual budget CSV](examples/annual-budget.csv) allocates **CAD $65,995** to February in an illustrative **CAD $960,000** full-service plan.
+Restaurant owners and finance teams can use this benchmark to choose which months to stress-test and set monthly sales targets. February had the lowest median full-service monthly sales index, **82.8** on a scale where the same year's average month is **100**. In the illustrative **CAD $960,000** full-service annual budget, February receives **CAD $65,995**. See the [seasonal profile CSV](examples/seasonal-profile.csv) and the [annual budget CSV](examples/annual-budget.csv).
 
-## Quick start
+## Installation and use
 
 Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.9–3.13 before rebuilding the examples from the bundled snapshot.
 
@@ -17,6 +17,10 @@ uv run --locked python -m data_report --snapshot
 ```
 
 Open the generated `pdf/summary.pdf` in the printed output directory or read the [published one-page brief](examples/summary.pdf).
+
+From the repository root, regenerate the cover with `uv run --locked python docs/portfolio/make_cover.py`.
+
+See the [benchmark method](#benchmark-overview), [validation checks](CONTRIBUTING.md), [data limitations](#data-and-limitations), and [citation details](CITATION.cff).
 
 ## Benchmark overview
 
