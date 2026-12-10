@@ -37,6 +37,31 @@ For a standalone full-service February stress case, multiply the CAD $80,000 mon
 
 <!-- END RELEASE WORKED BUDGET -->
 
+## Split a budget from POS sales
+
+From the repository root, give the command a UTF-8 CSV with one complete calendar year of `month` (`YYYY-MM`) and `net_sales_cad` (before tax). Enter zero for a closed month and quote amounts with thousands separators.
+The command compares the store's shares with the bundled 2022-2025 Ontario benchmark for `full_service` or `limited_service`. The gap is store minus Ontario in percentage points, and both allocations sum to the target in whole CAD dollars.
+
+```sh
+uv run python -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000
+```
+
+```csv
+source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_budget_cad,ontario_budget_cad
+2025-01,68420.75,6.3859,6.9856,-0.5996,61305,67061
+2025-02,64918.20,6.0590,6.8745,-0.8155,58167,65995
+2025-03,78115.42,7.2908,8.0411,-0.7504,69991,77195
+2025-04,80331.00,7.4975,7.8633,-0.3658,71976,75488
+2025-05,91774.58,8.5656,8.7056,-0.1400,82230,83574
+2025-06,99223.45,9.2608,8.9701,0.2908,88904,86113
+2025-07,107842.18,10.0653,8.8726,1.1926,96626,85177
+2025-08,112406.11,10.4912,9.0621,1.4291,100716,86996
+2025-09,93025.70,8.6824,8.4701,0.2123,83351,81313
+2025-10,88194.07,8.2314,8.3576,-0.1262,79022,80233
+2025-11,82660.39,7.7150,8.3399,-0.6249,74064,80063
+2025-12,104518.36,9.7550,9.4575,0.2975,93648,90792
+```
+
 ## What the data show
 
 <!-- BEGIN RELEASE FINDINGS -->
