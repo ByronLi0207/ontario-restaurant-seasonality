@@ -260,6 +260,50 @@ def test_pos_budget_header_mapping_preserves_output(tmp_path):
     assert mapped.stderr == original.stderr
 
 
+@pytest.mark.parametrize(("option", "first", "second"), [
+    ("--sales-column", "net_sales_cad", "gross_sales"),
+    ("--month-column", "report_month", "month"),
+    ("--days-open-column", "trading_days", "days_open"),
+    ("--series", "full_service", "limited_service"),
+    ("--annual-budget-cad", "960000", "840000"),
+    ("--plan-year", "2027", "2026"),
+    ("--planned-days", "original-plan.csv", "updated-plan.csv"),
+])
+def test_pos_budget_rejects_conflicting_option_values(tmp_path, option, first, second):
+    source = tmp_path / "conflict.csv"
+    source.write_text(
+        "month,report_month,net_sales_cad,gross_sales,days_open,trading_days\n"
+        "2025-01,2025-01,70000,125000,25,24\n" + "".join(
+            f"2025-{month:02d},2025-{month:02d},80000,85000,25,24\n" for month in range(2, 13)
+        ), encoding="utf-8",
+    )
+    for plan in ("original-plan.csv", "updated-plan.csv"):
+        (tmp_path / plan).write_text("month,planned_days\n" + "".join(
+            f"2026-{month:02d},25\n" for month in range(1, 13)
+        ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source.name, options=(f"{option}={first}", option, second))
+
+    assert result.returncode == 2, result.stderr
+    assert result.stdout == ""
+    error = result.stderr.splitlines()[-1]
+    for detail in (source.name, option, first, second, "conflicting values", "Keep one value"):
+        assert detail in error, result.stderr
+
+
+def test_pos_budget_preserves_output_with_repeated_equivalent_options(tmp_path):
+    options = ("--month-column", "month", "--sales-column", "net_sales_cad", "--plan-year", "2027")
+    original = _run_budget(tmp_path, EXAMPLE, options=options)
+    repeated = _run_budget(tmp_path, EXAMPLE, options=(
+        *options, "--month-col=MONTH", "--sales-col=NET SALES CAD", "--plan-year=2027",
+        "--series=full_service", "--annual-budget-cad=0960000",
+    ))
+
+    assert original.returncode == repeated.returncode == 0, (original.stderr, repeated.stderr)
+    assert repeated.stdout == original.stdout
+    assert repeated.stderr == original.stderr
+
+
 def test_pos_budget_labels_monthly_budget_with_explicit_plan_year(tmp_path):
     original = _run_budget(tmp_path, EXAMPLE)
     result = _run_budget(tmp_path, EXAMPLE, options=("--plan-year", "2027"))

@@ -1,7 +1,7 @@
 [project]
 name = "ontario-restaurant-seasonality"
 version = "0.1.0"
-description = "A reproducible seasonal sales benchmark for Ontario restaurants"
+description = "Split an annual restaurant sales target into monthly budgets using Ontario sales data."
 readme = "README.md"
 requires-python = ">=3.9,<3.14"
 license = "MIT"

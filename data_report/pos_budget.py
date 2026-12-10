@@ -318,17 +318,35 @@ def _write_budget(output, year, sales, series, target, benchmark, budget_year, d
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sales_csv", type=Path, help="CSV with month and net_sales_cad columns.")
-    parser.add_argument("--series", choices=SERIES, required=True, help="Ontario restaurant format.")
-    parser.add_argument("--annual-budget-cad", type=int, required=True, help="Target in whole CAD dollars.")
-    parser.add_argument("--month-column", help="POS header for months in YYYY-MM format.")
-    parser.add_argument("--sales-column", help="POS header for net sales before tax in CAD.")
-    parser.add_argument("--days-open-column", help="POS header for actual days open (default: days_open).")
-    parser.add_argument("--plan-year", type=int, metavar="YEAR",
-                        help="Calendar year for budget months. Must match a separate --planned-days file.")
-    parser.add_argument("--planned-days", type=Path, metavar="FILE",
-                        help="Separate CSV with month and planned_days, one row per month in the plan year.")
+    value_options = [
+        parser.add_argument("--series", action="append", choices=SERIES, required=True,
+                            help="Ontario restaurant format."),
+        parser.add_argument("--annual-budget-cad", action="append", type=int, required=True,
+                            help="Target in whole CAD dollars."),
+        parser.add_argument("--month-column", action="append", help="POS header for months in YYYY-MM format."),
+        parser.add_argument("--sales-column", action="append", help="POS header for net sales before tax in CAD."),
+        parser.add_argument("--days-open-column", action="append",
+                            help="POS header for actual days open (default: days_open)."),
+        parser.add_argument("--plan-year", action="append", type=int, metavar="YEAR",
+                            help="Calendar year for budget months. Must match a separate --planned-days file."),
+        parser.add_argument("--planned-days", action="append", type=Path, metavar="FILE",
+                            help="Separate CSV with month and planned_days, one row per month in the plan year."),
+    ]
     parser.add_argument("--details", action="store_true", help="Explain the budget basis on standard error.")
     args = parser.parse_args(argv)
+    for option in value_options:
+        values = getattr(args, option.dest)
+        if values is None:
+            continue
+        selections = [_header_name(value) for value in values] if option.dest.endswith("_column") else values
+        for value, selection in zip(values[1:], selections[1:]):
+            if selection != selections[0]:
+                flag = option.option_strings[0]
+                parser.error(
+                    f"{args.sales_csv}: conflicting values for {flag}: {str(values[0])!r} and {str(value)!r}. "
+                    f"Keep one value for {flag}."
+                )
+        setattr(args, option.dest, values[-1])
     if args.annual_budget_cad < 0:
         parser.error("--annual-budget-cad must be nonnegative")
     if args.plan_year is not None and not 1 <= args.plan_year <= 9999:

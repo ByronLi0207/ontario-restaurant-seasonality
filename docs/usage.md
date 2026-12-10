@@ -55,7 +55,9 @@ Use 0 days for closures. The CSV adds day counts, rates, indices, and a status f
 python3 -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000
 ```
 
-The opening line goes to standard error. The CSV starts at the header on standard output.
+The opening line goes to standard error. The CSV goes to standard output.
+The excerpt shows January open, February reopened, and March closed in the plan.
+Run the command for all 12 months.
 Ontario rates use calendar days. Run with `--details` for the calculation.
 
 ```text
@@ -64,46 +66,39 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 2025-01,68420.75,7.0986,7.4405,-0.3419,68146,71429,2026-01,full_service,-3283,sales_per_open_day,25,26,2736.83,78.31,81.50,2736.83,open
 2025-02,0.00,7.4196,7.4729,-0.0532,71229,71739,2026-02,full_service,-510,sales_per_open_day,0,24,,,88.67,3099.00,historical_closed|ontario_fallback
 2025-03,78115.42,0.0000,0.0000,0.0000,0,0,2026-03,full_service,0,sales_per_open_day,26,0,3004.44,85.97,93.70,3004.44,planned_closed
-2025-04,80331.00,7.7055,8.3217,-0.6162,73973,79888,2026-04,full_service,-5915,sales_per_open_day,26,25,3089.65,88.41,94.80,3089.65,open
-2025-05,91774.58,9.1553,9.6289,-0.4736,87891,92438,2026-05,full_service,-4547,sales_per_open_day,27,27,3399.06,97.26,101.56,3399.06,open
-2025-06,99223.45,9.8984,9.8727,0.0257,95025,94778,2026-06,full_service,247,sales_per_open_day,26,26,3816.29,109.20,108.14,3816.29,open
-2025-07,107842.18,10.7582,9.8005,0.9577,103279,94085,2026-07,full_service,9194,sales_per_open_day,27,27,3994.15,114.29,103.37,3994.15,open
-2025-08,112406.11,11.2135,10.0234,1.1901,107649,96224,2026-08,full_service,11425,sales_per_open_day,27,27,4163.19,119.12,105.72,4163.19,open
-2025-09,93025.70,9.2801,9.3097,-0.0296,89089,89373,2026-09,full_service,-284,sales_per_open_day,26,26,3577.91,102.38,101.97,3577.91,open
-2025-10,88194.07,8.7981,9.2442,-0.4460,84462,88744,2026-10,full_service,-4282,sales_per_open_day,27,27,3266.45,93.47,97.50,3266.45,open
-2025-11,82660.39,8.2461,8.8261,-0.5800,79162,84730,2026-11,full_service,-5568,sales_per_open_day,25,25,3306.42,94.61,100.54,3306.42,open
-2025-12,104518.36,10.4266,10.0596,0.3670,100095,96572,2026-12,full_service,3523,sales_per_open_day,26,26,4019.94,115.03,110.19,4019.94,open
 ```
 
 ### Make a separate opening schedule
 
-Use `sales-days.csv` for the history and `plan.csv` for the plan.
-Run the following from the repository root to make those files from the synthetic sample.
-The first file keeps the 2025 sales and trading days. The second sets the 2026 schedule.
+Run this block from the repository root. It creates a fresh temporary directory.
+It writes the synthetic 2025 sales and trading days to `sales-days.csv` and the 2026 schedule to `plan.csv`.
 
 ```sh
-python3 - <<'PYTHON'
+sample_dir=$(python3 - <<'PYTHON'
 import csv
+from pathlib import Path
+from tempfile import mkdtemp
 
 with open("examples/pos-trading-days.csv", newline="", encoding="utf-8") as source:
     rows = list(csv.DictReader(source))
 
-with open("sales-days.csv", "w", newline="", encoding="utf-8") as history:
+sample_dir = Path(mkdtemp(prefix="pos-budget-"))
+with (sample_dir / "sales-days.csv").open("x", newline="", encoding="utf-8") as history:
     writer = csv.writer(history)
     writer.writerow(("month", "net_sales_cad", "days_open"))
     for row in rows:
         writer.writerow((row["Report Month"], row["Net Sales"], row["Trading Days"]))
 
-with open("plan.csv", "w", newline="", encoding="utf-8") as plan:
+with (sample_dir / "plan.csv").open("x", newline="", encoding="utf-8") as plan:
     writer = csv.writer(plan)
     writer.writerow(("month", "planned_days"))
     for row in rows:
         writer.writerow(("2026-" + row["Report Month"][5:], row["planned_days"]))
-PYTHON
-```
 
-```sh
-python3 -m data_report.pos_budget sales-days.csv --series full_service --annual-budget-cad 960000 --planned-days plan.csv
+print(sample_dir, end="")
+PYTHON
+) &&
+python3 -m data_report.pos_budget "$sample_dir/sales-days.csv" --series full_service --annual-budget-cad 960000 --planned-days "$sample_dir/plan.csv"
 ```
 
 The command produces the same CSV and terminal message as the example above.

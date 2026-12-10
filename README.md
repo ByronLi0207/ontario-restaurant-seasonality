@@ -6,7 +6,12 @@ Split a yearly restaurant sales target into monthly budgets and compare your sto
 
 ## Run from a checkout
 
-Run the budget commands from the repository checkout with Python 3.9 to 3.13.
+Clone the repository with Git, then run the budget commands with Python 3.9 to 3.13.
+
+```sh
+git clone https://github.com/ByronLi0207/ontario-restaurant-seasonality.git
+cd ontario-restaurant-seasonality
+```
 
 Install [uv](https://docs.astral.sh/uv/) to rebuild the report.
 

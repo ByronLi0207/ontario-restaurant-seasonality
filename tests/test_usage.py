@@ -1,6 +1,7 @@
 import csv
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -30,3 +31,33 @@ def test_trading_days_examples_run_without_report_dependencies():
         rows = list(csv.DictReader(result.stdout.splitlines()))
         assert len(rows) == 12
         assert rows[1]["status"] == "historical_closed|ontario_fallback"
+
+
+def test_separate_schedule_example_preserves_existing_inputs(tmp_path, monkeypatch):
+    guide = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
+    example = guide.split("### Make a separate opening schedule", 1)[1]
+    script = example.split("<<'PYTHON'\n", 1)[1].split("\nPYTHON", 1)[0]
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    shutil.copyfile(ROOT / "examples/pos-trading-days.csv", examples / "pos-trading-days.csv")
+    inputs = {
+        "sales-days.csv": "month,net_sales_cad,days_open\n2025-01,51185.43,24\n",
+        "plan.csv": "month,planned_days\n2027-01,23\n",
+    }
+    for name, content in inputs.items():
+        (tmp_path / name).write_bytes(content.encode("utf-8"))
+    for variable in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(variable, str(tmp_path))
+
+    result = subprocess.run([sys.executable, "-S", "-"], input=script, cwd=tmp_path,
+                            capture_output=True, text=True, check=True)
+
+    for name, content in inputs.items():
+        assert (tmp_path / name).read_bytes() == content.encode("utf-8"), name
+    sample_dir = Path(result.stdout.strip())
+    assert sample_dir.parent.resolve() == tmp_path.resolve()
+    history = (sample_dir / "sales-days.csv").read_text(encoding="utf-8").splitlines()
+    plan = (sample_dir / "plan.csv").read_text(encoding="utf-8").splitlines()
+    assert len(history) == len(plan) == 13
+    assert history[:2] == ["month,net_sales_cad,days_open", '2025-01,"$68,420.75",25']
+    assert plan[:2] == ["month,planned_days", "2026-01,26"]
