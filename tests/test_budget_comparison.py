@@ -37,9 +37,10 @@ def _compare(directory, original, adjusted, *options, month="2027-02"):
 def budgets(tmp_path):
     original = tmp_path / "original budget.csv"
     adjusted = tmp_path / "adjusted budget.csv"
-    original_rows = [HEADER]
+    original_rows = [[*HEADER, "Planned open days"]]
     adjusted_rows = [
-        [" location ", " BUDGET  MONTH ", "Store BUDGET (cad)", " ontario Budget (CAD) ", "Notes"],
+        [" location ", " BUDGET  MONTH ", "Store BUDGET (cad)", " ontario Budget (CAD) ", "Notes",
+         " planned OPEN days "],
         [],
     ]
     # Store 0017 moves 300 from February, sending 200 to January and 100 to March.
@@ -49,36 +50,31 @@ def budgets(tmp_path):
         ("17", [2000] * 12, [2000, 2100, 2000, 1900] + [2000] * 8, 2000),
     ):
         for month, old_amount in enumerate(old, start=1):
-            original_rows.append([store_id, f"2027-{month:02d}", old_amount, ontario])
+            original_rows.append([store_id, f"2027-{month:02d}", old_amount, ontario, 24])
         for month, new_amount in reversed(list(enumerate(new, start=1))):
             date = f"{month}/1/2027" if month % 2 else f"2027/{month}/1"
-            adjusted_rows.append([store_id, date, f"{new_amount:,}", f"{ontario:,}.00", ""])
+            days = 16 if store_id == "0017" and month == 2 else 24
+            adjusted_rows.append([store_id, date, f"{new_amount:,}", f"{ontario:,}.00", "", days])
 
     _write_csv(original, original_rows)
     _write_csv(adjusted, adjusted_rows)
     return original, adjusted
 
 
-def test_comparison_keeps_store_keys_and_reconciles_redistribution(tmp_path, budgets):
+def test_comparison_csv_contains_only_the_selected_month_by_store(tmp_path, budgets):
     result = _compare(tmp_path, *budgets)
     assert result.returncode == 0, result.stderr
-    summary = result.stdout.replace("\\", "/").splitlines()
-    assert "2027-02" in summary[0] and "200" in summary[0]
-    assert f"Open {DEFAULT_OUTPUT.as_posix()}." in summary
-
     output = tmp_path / DEFAULT_OUTPUT
     assert output.read_bytes().startswith(b"\xef\xbb\xbf")
     assert _read_csv(output) == [
-        ["Period", "Store ID", "Original (CAD)", "Adjusted (CAD)", "Change (CAD)", "Annual check"],
-        ["2027-02", "0017", "1600", "1300", "-300", ""],
-        ["2027-02", "17", "2000", "2100", "100", ""],
-        ["2027-02", "", "3600", "3400", "-200", ""],
-        ["2027-01", "", "3250", "3450", "200", ""],
-        ["2027-03", "", "3500", "3600", "100", ""],
-        ["2027-04", "", "3250", "3150", "-100", ""],
-        ["2027", "0017", "15600", "15600", "0", "Target unchanged"],
-        ["2027", "17", "24000", "24000", "0", "Target unchanged"],
-        ["2027", "", "39600", "39600", "0", "Target unchanged"],
+        ["Period", "Store ID", "Original (CAD)", "Adjusted (CAD)", "Change (CAD)"],
+        ["2027-02", "0017", "1600", "1300", "-300"],
+        ["2027-02", "17", "2000", "2100", "100"],
+    ]
+    assert result.stdout.replace("\\", "/").splitlines() == [
+        "The 2027-02 group budget falls by CAD 200, from CAD 3,600 to CAD 3,400.",
+        f"Open {DEFAULT_OUTPUT.as_posix()}.",
+        "Annual targets stay the same and total CAD 39,600.",
     ]
     assert list(output.parent.iterdir()) == [output]
 
@@ -90,24 +86,30 @@ def test_comparison_writes_a_single_markdown_report(tmp_path, budgets):
         for row in rows[1:]:
             if row and row[0] == "17":
                 row[0] = store
+                if row[1] == "2027-02":
+                    row[-1] = "0"
+                elif row[1] == "2027/2/1":
+                    row[-1] = ""
         _write_csv(path, rows)
 
     output = tmp_path / "approval.md"
     result = _compare(tmp_path, *budgets, "--output", output.name, "--details")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip().endswith("Open approval.md.")
     assert "adjusted minus original" in result.stderr
     assert "sum of its monthly Ontario budgets" in result.stderr
     report = output.read_text(encoding="utf-8")
     first_table = report.index("|")
-    for metadata in ("2027-02", "Canadian dollars", budgets[0].name, budgets[1].name):
+    for metadata in ("2027-02", "Canadian dollars", budgets[0].name, budgets[1].name, "original → adjusted"):
         assert metadata in report[:first_table]
     plain = report.replace(",", "").replace("**", "")
-    assert "| 0017 | 1600 | 1300 | -300 |" in plain
-    assert "Group total" in report
-    assert "2027-04" in report
-    assert "39600" in plain
-    assert store.replace("|", "\\|") in report or store.replace("|", "&#124;") in report
+    assert "| Store ID | Original | Adjusted | Change | Planned open days |" in report
+    assert "| 0017 | 1600 | 1300 | -300 | 24 → 16 |" in plain
+    assert "| Group total | 3600 | 3400 | -200 |  |" in plain
+    assert "| 2027-04 | 3250 | 3150 | -100 |" in plain
+    assert "| Group total | 39600 | 39600 | 0 | Target unchanged |" in plain
+    assert result.stdout.splitlines()[1] == "Open approval.md."
+    escaped_store = store.replace("|", "\\|")
+    assert f"| {escaped_store} | 2000 | 2100 | 100 | 0 → — |" in plain
     assert set(tmp_path.iterdir()) == {*budgets, output}
 
 
@@ -121,23 +123,22 @@ def test_comparison_reports_changed_targets_even_when_the_group_target_is_unchan
             row[2:4] = ["1950", "1950"]
     _write_csv(adjusted, rows)
 
-    result = _compare(tmp_path, *budgets)
+    result = _compare(tmp_path, *budgets, "--output", "approval.md")
     assert result.returncode == 0, result.stderr
     assert "Annual targets change for 2 stores. The group target stays at CAD 39,600." in result.stdout
-    rows = _read_csv(tmp_path / DEFAULT_OUTPUT)
-    assert rows[-3:] == [
-        ["2027", "0017", "15600", "15650", "50", "Target changed"],
-        ["2027", "17", "24000", "23950", "-50", "Target changed"],
-        ["2027", "", "39600", "39600", "0", "Store targets changed"],
-    ]
-    assert "2027-06" not in {row[0] for row in rows}
+    report = (tmp_path / "approval.md").read_text(encoding="utf-8")
+    assert "| 0017 | 15,600 | 15,650 | 50 | Target changed |" in report
+    assert "| 17 | 24,000 | 23,950 | -50 | Target changed |" in report
+    assert "| **Group total** | 39,600 | 39,600 | 0 | Store targets changed |" in report
+    assert "2027-06" not in report
 
 
 def test_comparison_distinguishes_same_named_sources_and_shows_no_group_change(tmp_path, budgets):
     original, adjusted = (tmp_path / label / "exports/location-budget.csv" for label in ("original", "adjusted"))
+    rows = _read_csv(budgets[0])
     for path in (original, adjusted):
         path.parent.mkdir(parents=True)
-        path.write_bytes(budgets[0].read_bytes())
+        _write_csv(path, [row[:-1] for row in rows])
 
     result = _compare(tmp_path, original, adjusted, "--output", "approval.md")
     assert result.returncode == 0, result.stderr
@@ -145,6 +146,7 @@ def test_comparison_distinguishes_same_named_sources_and_shows_no_group_change(t
     report = (tmp_path / "approval.md").read_text(encoding="utf-8")
     for label in ("original", "adjusted"):
         assert f"{label}/exports/location-budget.csv" in report
+    assert "Planned open days" not in report
     assert "The group budget stays the same in the other months." in report
 
 

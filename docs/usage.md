@@ -133,25 +133,21 @@ python3 -m data_report.pos_budget examples/location-budget-original.csv --compar
 
 ```text
 The 2027-02 group budget falls by CAD 21,156, from CAD 116,683 to CAD 95,527.
-Annual targets stay the same and total CAD 1,875,000.
-Compared location-budget-original.csv with location-budget-adjusted.csv.
 Open output/location-budget-comparison.csv.
+Annual targets stay the same and total CAD 1,875,000.
 ```
 
-The CSV starts with the selected month by store and the group total. A blank `Store ID` marks a group total. The remaining monthly rows show where the group budget changed. Annual rows use `YYYY` in `Period`. `Change (CAD)` is adjusted minus original, in whole Canadian dollars.
+The CSV has one row per store for the selected `Period`. Sum `Change (CAD)` for the group change. It is adjusted minus original, in whole Canadian dollars.
 
 ```csv
-Period,Store ID,Original (CAD),Adjusted (CAD),Change (CAD),Annual check
-2027-02,NL-017,66320,45164,-21156,
-2027-02,NL-042,50363,50363,0,
-2027-02,,116683,95527,-21156,
-2027-01,,143794,145623,1829,
-2027-03,,146579,148389,1810,
+Period,Store ID,Original (CAD),Adjusted (CAD),Change (CAD)
+2027-02,NL-017,66320,45164,-21156
+2027-02,NL-042,50363,50363,0
 ```
 
-Both allocations in a monthly location budget add up to the plan's annual target. The comparison checks each store's 12 monthly budget amounts against its 12 Ontario amounts, then flags any target changes between the two plans. Keep the annual rows and group rows out of store-by-month sums in Excel. Import `Store ID` and `Period` as Text to keep leading zeroes and month labels.
+The comparison checks that each store's annual budget matches its annual Ontario budget for each plan. Import `Store ID` and `Period` as Text to keep leading zeroes and month labels.
 
-Add `--output output/approval.md` to write a Markdown report for the approval instead. It shows the input file names and the review month above the tables.
+Add `--output output/approval.md` to write a Markdown approval report. It shows the input file names and the review month above the tables. The report includes the group total, group changes in other months, and the annual target check. Where the inputs provide planned open days, the store table shows them from original to adjusted, such as `24 → 16` for `NL-017`.
 
 ## Read or rebuild the report
 

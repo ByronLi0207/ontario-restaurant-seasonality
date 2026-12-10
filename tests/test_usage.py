@@ -112,4 +112,4 @@ def test_budget_comparison_readme_runs_and_matches_the_guide(tmp_path):
     assert result.stderr == ""
     expected_csv = section.split("```csv\n", 1)[1].split("```", 1)[0]
     comparison = (tmp_path / "output/location-budget-comparison.csv").read_text(encoding="utf-8-sig")
-    assert comparison.startswith(expected_csv)
+    assert comparison == expected_csv

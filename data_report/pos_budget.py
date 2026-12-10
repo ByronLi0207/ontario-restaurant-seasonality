@@ -576,13 +576,15 @@ def _build_location_budget(sales_csv, plan, output, details):
     return 0
 
 
-def _read_comparison_budget(path, year, original_stores=None):
+def _read_comparison_budget(path, year, original_stores=None, *, days_month=None):
     with _csv_input(path) as (records, header_line, header):
         location = _location_column(header, header_line)
         period = _column(header, header_line, "Budget month")
         amounts = [_column(header, header_line, field) for field in ("Store budget (CAD)", "Ontario budget (CAD)")]
+        days_column = _column(header, header_line, "Planned open days", required=False) if days_month else None
         budgets = {}
         targets = {}
+        days = {}
         for line, row in _sized_rows(records, header):
             key_cell = _cell(line, location, header[location])
             key = _location_key(row, location, key_cell)
@@ -607,6 +609,8 @@ def _read_comparison_budget(path, year, original_stores=None):
                 dollars.append(cents // 100)
             by_month[budget_date.month] = dollars[0]
             targets[key] = targets.get(key, 0) + dollars[1]
+            if days_column is not None and budget_date.month == days_month:
+                days[key] = row[days_column].strip()
 
         id_header = _cell(header_line, location, header[location])
         period_header = _cell(header_line, period, header[period])
@@ -624,7 +628,7 @@ def _read_comparison_budget(path, year, original_stores=None):
                     f"{cell}: store {key!r} totals CAD {total:,} but its Ontario budget totals CAD {targets[key]:,}. "
                     "Rebuild the monthly budget from its opening plan."
                 )
-    return budgets, targets
+    return budgets, targets, days
 
 
 def _comparison_markdown(value):
@@ -640,28 +644,38 @@ def _comparison_source_names(original, adjusted):
     return original.name, adjusted.name
 
 
-def _write_comparison(output, source_names, month, selected, other_months, annual):
+def _write_comparison(output, source_names, month, selected, group, other_months, annual):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".budget-comparison-", dir=output.parent) as scratch:
         pending = Path(scratch) / output.name
         if output.suffix.lower() == ".csv":
             with pending.open("w", encoding="utf-8-sig", newline="") as stream:
                 writer = csv.writer(stream)
-                writer.writerow(("Period", "Store ID", *_COMPARISON_AMOUNTS, "Annual check"))
-                writer.writerows((month, key, before, after, after - before, "") for key, before, after in selected)
-                writer.writerows((period, "", before, after, after - before, "") for period, before, after in other_months)
-                writer.writerows((month[:4], key, before, after, after - before, check)
-                                 for key, before, after, check in annual)
+                writer.writerow(("Period", "Store ID", *_COMPARISON_AMOUNTS))
+                writer.writerows((month, key, before, after, after - before) for key, before, after, _, _ in selected)
         else:
             with pending.open("w", encoding="utf-8", newline="\n") as stream:
                 original_name, adjusted_name = map(_comparison_markdown, source_names)
                 print(f"# Budget comparison for {month}\n", file=stream)
                 print(f"Original file is {original_name}. Adjusted file is {adjusted_name}. "
-                      "Amounts are in whole Canadian dollars. Change is adjusted minus original.\n", file=stream)
-                print("| Store ID | Original | Adjusted | Change |\n| --- | ---: | ---: | ---: |", file=stream)
-                for key, before, after in selected:
+                      "Amounts are in whole Canadian dollars. Change is adjusted minus original.", file=stream)
+                header = "| Store ID | Original | Adjusted | Change |"
+                rule = "| --- | ---: | ---: | ---: |"
+                show_days = any(before_days or after_days for _, _, _, before_days, after_days in selected)
+                if show_days:
+                    print("Planned open days are shown as original → adjusted.", file=stream)
+                    header += " Planned open days |"
+                    rule += " ---: |"
+                print("", header, rule, sep="\n", file=stream)
+                for key, before, after, before_days, after_days in [*selected, ("", *group, "", "")]:
                     label = _comparison_markdown(key) if key else "**Group total**"
-                    print(f"| {label} | {before:,} | {after:,} | {after - before:,} |", file=stream)
+                    row = f"| {label} | {before:,} | {after:,} | {after - before:,} |"
+                    if show_days:
+                        days = ""
+                        if before_days or after_days:
+                            days = f"{_comparison_markdown(before_days or '—')} → {_comparison_markdown(after_days or '—')}"
+                        row += f" {days} |"
+                    print(row, file=stream)
                 print("\n## Group changes in other months\n", file=stream)
                 if other_months:
                     print("| Month | Original | Adjusted | Change |\n| --- | ---: | ---: | ---: |", file=stream)
@@ -689,12 +703,14 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
             raise ValueError(f"{output}: output path is a directory. Choose a different --output path.")
         year, month = selected_date.year, selected_date.month
         month_label = f"{year:04d}-{month:02d}"
-        before, original_targets = _read_comparison_budget(original, year)
-        after, adjusted_targets = _read_comparison_budget(adjusted, year, before)
+        days_month = month if output.suffix.lower() == ".md" else None
+        before, original_targets, original_days = _read_comparison_budget(original, year, days_month=days_month)
+        after, adjusted_targets, adjusted_days = _read_comparison_budget(adjusted, year, before, days_month=days_month)
         group_months = {m: (sum(store[m] for store in before.values()), sum(store[m] for store in after.values()))
                         for m in MONTHS}
-        selected = [(key, before[key][month], after[key][month]) for key in sorted(before)]
-        selected.append(("", *group_months[month]))
+        selected = [(key, before[key][month], after[key][month], original_days.get(key, ""), adjusted_days.get(key, ""))
+                    for key in sorted(before)]
+        group = group_months[month]
         other_months = [(f"{year:04d}-{m:02d}", a, b) for m, (a, b) in group_months.items() if m != month and a != b]
         changed_targets = sum(original_targets[key] != adjusted_targets[key] for key in before)
         annual = [(key, original_targets[key], adjusted_targets[key],
@@ -703,12 +719,12 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
         annual_before, annual_after = sum(original_targets.values()), sum(adjusted_targets.values())
         annual.append(("", annual_before, annual_after, "Store targets changed" if changed_targets else "Target unchanged"))
         source_names = _comparison_source_names(original, adjusted)
-        overwritten = _write_comparison(output, source_names, month_label, selected, other_months, annual)
+        overwritten = _write_comparison(output, source_names, month_label, selected, group, other_months, annual)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
 
-    group_before, group_after = group_months[month]
+    group_before, group_after = group
     change = group_after - group_before
     if change:
         direction = "rises" if change > 0 else "falls"
@@ -716,17 +732,16 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
               f"from CAD {group_before:,} to CAD {group_after:,}.")
     else:
         print(f"The {month_label} group budget stays at CAD {group_before:,}.")
+    print(f"Open {output}.")
     if changed_targets:
         label = "store" if changed_targets == 1 else "stores"
         if annual_before == annual_after:
             group_target = f"The group target stays at CAD {annual_before:,}."
         else:
             group_target = f"The group target goes from CAD {annual_before:,} to CAD {annual_after:,}."
-        print(f"Annual targets change for {changed_targets} {label}. {group_target}")
+        print(f"Annual targets change for {changed_targets} {label}. {group_target}", flush=True)
     else:
-        print(f"Annual targets stay the same and total CAD {annual_before:,}.")
-    print(f"Compared {source_names[0]} with {source_names[1]}.")
-    print(f"Open {output}.", flush=True)
+        print(f"Annual targets stay the same and total CAD {annual_before:,}.", flush=True)
     if overwritten:
         print(f"Overwrote {output}. Use --output to keep separate comparisons.", file=sys.stderr)
     if details:
