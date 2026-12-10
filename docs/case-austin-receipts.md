@@ -33,6 +33,16 @@ PYTHONPATH=../ontario-restaurant-seasonality python3 -m data_report.pos_budget a
 cat austin-budget.csv
 ```
 
+### Use the bundled receipts
+
+Run this command from the repository root.
+
+```sh
+python3 -m data_report.pos_budget examples/austin-2025-cad.csv --series full_service --annual-budget-cad 3549006
+```
+
+Both commands show the same CSV.
+
 ```csv
 source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_budget_cad,ontario_budget_cad
 2025-01,280502.12,7.9037,6.9856,0.9181,280502,247918
@@ -47,6 +57,15 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 2025-10,318118.31,8.9636,8.3576,0.6059,318118,296614
 2025-11,276175.93,7.7818,8.3399,-0.5581,276176,295982
 2025-12,302339.95,8.5190,9.4575,-0.9385,302340,335647
+```
+
+Run `python3 -m data_report.pos_budget --help` to see all options. The help includes these budget inputs.
+
+```text
+  --series {full_service,limited_service}
+                        Ontario restaurant format.
+  --annual-budget-cad ANNUAL_BUDGET_CAD
+                        Target in whole CAD dollars.
 ```
 
 `net_sales_cad` holds the converted beverage and cover receipts in this case.

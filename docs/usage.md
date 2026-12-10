@@ -9,6 +9,8 @@ To compare with store sales, enter the year of your POS records in B6, monthly s
 ## Write an Ontario budget CSV
 
 See the [Ontario budget example](../README.md#write-an-ontario-budget-csv) for the command.
+The 12 allocations add up to the target in whole Canadian dollars.
+In the CSV, `annual_budget_share` is the fraction assigned to each month and `allocated_cad` is the rounded budget.
 Use `--series limited_service` for limited-service eating places.
 The file name includes the format. A rerun in the same folder warns when it replaces that format's file.
 Use `--output-dir output/ontario` to save the budget in a different folder.
@@ -44,6 +46,8 @@ Use `--month-column` and `--sales-column` to read different POS headers with the
 Use `--plan-year 2027` to add `budget_month`, `series`, `budget_gap_cad`, and `basis` to the CSV.
 `source_month` still names the month in the POS file. `budget_gap_cad` is the store budget minus the Ontario budget.
 Use `--details` to explain how the store and Ontario shares are calculated on standard error.
+
+For a real dataset, [run the Austin beverage receipts example](case-austin-receipts.md#use-the-bundled-receipts).
 
 ## Budget by days open
 
