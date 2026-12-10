@@ -70,35 +70,10 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 
 ### Make a separate opening schedule
 
-Run this block from the repository root. It creates a fresh temporary directory.
-It writes the synthetic 2025 sales and trading days to `sales-days.csv` and the 2026 schedule to `plan.csv`.
+The repository has the same synthetic data as two files. [pos-sales-days.csv](../examples/pos-sales-days.csv) holds the 2025 sales and trading days, and [pos-planned-days.csv](../examples/pos-planned-days.csv) holds the 2026 schedule. Run from the repository root.
 
 ```sh
-sample_dir=$(python3 - <<'PYTHON'
-import csv
-from pathlib import Path
-from tempfile import mkdtemp
-
-with open("examples/pos-trading-days.csv", newline="", encoding="utf-8") as source:
-    rows = list(csv.DictReader(source))
-
-sample_dir = Path(mkdtemp(prefix="pos-budget-"))
-with (sample_dir / "sales-days.csv").open("x", newline="", encoding="utf-8") as history:
-    writer = csv.writer(history)
-    writer.writerow(("month", "net_sales_cad", "days_open"))
-    for row in rows:
-        writer.writerow((row["Report Month"], row["Net Sales"], row["Trading Days"]))
-
-with (sample_dir / "plan.csv").open("x", newline="", encoding="utf-8") as plan:
-    writer = csv.writer(plan)
-    writer.writerow(("month", "planned_days"))
-    for row in rows:
-        writer.writerow(("2026-" + row["Report Month"][5:], row["planned_days"]))
-
-print(sample_dir, end="")
-PYTHON
-) &&
-python3 -m data_report.pos_budget "$sample_dir/sales-days.csv" --series full_service --annual-budget-cad 960000 --planned-days "$sample_dir/plan.csv"
+python3 -m data_report.pos_budget examples/pos-sales-days.csv --series full_service --annual-budget-cad 960000 --planned-days examples/pos-planned-days.csv
 ```
 
 The command produces the same CSV and terminal message as the example above.
