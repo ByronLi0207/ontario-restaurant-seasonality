@@ -112,16 +112,25 @@ def _write_ranks(path, results):
 def _render(bundle, cache, results, provenance):
     # Matplotlib configuration and rendering state are process-wide.
     with _RENDER_LOCK:
-        use_temporary_cache = "MPLCONFIGDIR" not in os.environ
-        if use_temporary_cache:
+        use_default_cache = "MPLCONFIGDIR" not in os.environ
+        use_bundled_fonts = use_default_cache and "MPL_IGNORE_SYSTEM_FONTS" not in os.environ
+        if use_default_cache:
+            if os.environ.get("MPL_IGNORE_SYSTEM_FONTS") == "":
+                # A system font scan needs its own cache to avoid reusing the bundled font list.
+                cache = cache / "system-fonts"
             os.environ["MPLCONFIGDIR"] = str(cache.resolve())
+        if use_bundled_fonts:
+            # Matplotlib 3.11+ can skip system font discovery for these charts.
+            os.environ["MPL_IGNORE_SYSTEM_FONTS"] = "1"
         try:
             from .report import write_reports
 
             (bundle / "pdf").mkdir(parents=True)
             write_reports(results, provenance, bundle / "pdf", bundle / "seasonal-profile.png")
         finally:
-            if use_temporary_cache:
+            if use_bundled_fonts:
+                del os.environ["MPL_IGNORE_SYSTEM_FONTS"]
+            if use_default_cache:
                 del os.environ["MPLCONFIGDIR"]
 
 
@@ -140,7 +149,7 @@ def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD, *,
     shares = {series: annual_budget_shares(result.monthly_profile)
               for series, result in results.items()}
     with stage_generation(output_dir, expected_files) as (bundle, generation):
-        _render(bundle, bundle.parent / ".matplotlib", results, dataset.provenance)
+        _render(bundle, output_dir / ".matplotlib", results, dataset.provenance)
         (bundle / "normalized-sales.csv").write_bytes(dataset.normalized_csv)
         _write_monthly(bundle / "monthly-sales.csv", results, dataset)
         _write_profile(bundle / "seasonal-profile.csv", results, shares)

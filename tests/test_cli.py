@@ -155,6 +155,9 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
 
     budget = _read_csv(generation / "annual-budget.csv")
     assert budget == _read_csv(EXAMPLES / "annual-budget.csv")
+    budget_lines = (generation / "annual-budget.csv").read_text(encoding="utf-8").splitlines()
+    budget_example = "\n".join(budget_lines[:4])
+    assert f"```csv\n{budget_example}\n```" in readme
     shares = {(row["month"], row["series"]): row["annual_budget_share"] for row in profile}
     for series in ("full_service", "limited_service"):
         rows = [row for row in budget if row["series"] == series]

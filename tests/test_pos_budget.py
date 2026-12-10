@@ -73,6 +73,9 @@ def test_example_pos_budget_agrees_with_independent_calculation(tmp_path, series
     result = _run_budget(tmp_path, EXAMPLE, series)
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""
+    if series == "full_service":
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        assert f"```csv\n{result.stdout}```" in readme
     output = list(csv.DictReader(result.stdout.splitlines()))
 
     with EXAMPLE.open(encoding="utf-8-sig", newline="") as stream:
@@ -101,10 +104,17 @@ def test_example_pos_budget_agrees_with_independent_calculation(tmp_path, series
     assert sum(int(row["ontario_budget_cad"]) for row in output) == BUDGET
 
 
-def test_pos_budget_reads_export_with_bom_crlf_grouping_and_reordered_headers(tmp_path):
+@pytest.mark.parametrize(("header", "blank_row", "january"), [
+    ("Location,NET_SALES_CAD,MoNtH", "", 'Main,"$1,200.50",2025-01'),
+    (" Location , NET Sales CAD , MoNtH ", "", 'Main,"$1,200.50",2025-01'),
+    ("Location,NET_SALES_CAD,MoNtH", ", ,", 'Main,"$1,200.50",2025-01'),
+    ("Location,NET_SALES_CAD,MoNtH", "", 'Main, "$1,200.50",2025-01'),
+], ids=["original-export", "header-spaces", "empty-cells", "space-before-quote"])
+def test_pos_budget_reads_export_with_bom_crlf_grouping_and_reordered_headers(
+    tmp_path, header, blank_row, january,
+):
     source = tmp_path / "export.csv"
-    lines = ["", "Location,NET_SALES_CAD,MoNtH", "", "Main,0,2025-02",
-             'Main,"$1,200.50",2025-01']
+    lines = ["", header, blank_row, "Main,0,2025-02", january]
     lines.extend(f"Main,1000,2025-{month:02d}" for month in range(3, 13))
     source.write_bytes(("\ufeff" + "\r\n".join(lines) + "\r\n").encode("utf-8"))
 
@@ -119,17 +129,22 @@ def test_pos_budget_reads_export_with_bom_crlf_grouping_and_reordered_headers(tm
 
 
 @pytest.mark.parametrize(("source_text", "details"), [
-    ("month,sales\n2025-01,100\n", ("line 1", "column", "net_sales_cad")),
-    ("\nmonth,Net_sales_cad,NET_SALES_CAD\n", ("line 2", "column 3", "duplicate header")),
-    ("month,net_sales_cad\n\n2025-01\n", ("line 3", "column 2", "net_sales_cad")),
+    ("month,sales\n2025-01,100\n", ("line 1", "column", "net_sales_cad", "comma-separated")),
+    ("\nmonth,Net_sales_cad,NET Sales CAD\n", ("line 2", "column 3", "duplicate header")),
+    ("month,net_sales_cad\n\n2025-01\n", ("line 3", "column 2", "net_sales_cad", "header")),
     ("month,net_sales_cad\n2025-01,1,200.50\n", ("line 2", "column 3", "thousands separators")),
     ('month,net_sales_cad\n2025-01,"2,50.00"\n', ("line 2", "column 2", "net_sales_cad")),
-    ("month,net_sales_cad\n2025-01,100\n2025-01,110\n", ("line 3", "column 1", "month")),
+    ("month,net_sales_cad\n2025-01,100\n2025-01,110\n", ("line 3", "column 1", "one row per month")),
     ("month,net_sales_cad\n2025-01,100\n2024-02,110\n", ("line 3", "column 1", "month")),
-    ("month,net_sales_cad\n2025-01,100\n", ("line", "column", "month", "2025-02")),
+    ("month,net_sales_cad\n2025-01,100\n", ("line", "column", "2025-02", "Add one row")),
+    ("month,net_sales_cad\n2025-01, \n", ("line 2", "column 2", "missing", "0 if closed")),
+    ("month,net_sales_cad\n ,100\n", ("line 2", "column 1", "missing", "YYYY-MM")),
+    ('month,net_sales_cad\n2025-01,"100\n', ("line 2", "invalid CSV", "Close quoted fields")),
+    ('month,net_sales_cad,location\n2025-01,"100" ,Main\n',
+     ("line 2", "invalid CSV", "directly after closing quotes")),
     (
         "month,net_sales_cad\n" + "".join(f"2025-{month:02d},0\n" for month in range(1, 13)),
-        ("line", "column", "net_sales_cad"),
+        ("line 1", "column 2", "net_sales_cad", "at least one positive sales month"),
     ),
 ])
 def test_pos_budget_reports_invalid_csv_fields_without_partial_output(tmp_path, source_text, details):
@@ -141,6 +156,51 @@ def test_pos_budget_reports_invalid_csv_fields_without_partial_output(tmp_path, 
     assert result.stdout == ""
     for detail in details:
         assert detail in result.stderr, result.stderr
+
+
+def test_pos_budget_locates_non_utf8_field_after_multiline_record(tmp_path):
+    source = tmp_path / "legacy-export.csv"
+    source.write_bytes(
+        b'month,net_sales_cad,location\r\n2025-01,100,"Main\r\nstreet"\r\n'
+        b'2025-02,100,Caf\xe9\r\n'
+    )
+
+    result = _run_budget(tmp_path, source)
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "line 4, column 3" in result.stderr
+    assert "Re-export as UTF-8 CSV" in result.stderr
+
+
+@pytest.mark.parametrize("target", [0, 10**18 + 1])
+def test_pos_budget_preserves_exact_sales_with_one_positive_month(tmp_path, target):
+    source = tmp_path / "single-month-of-sales.csv"
+    source.write_text("month,net_sales_cad\n9999-01,9999999999999999999.99\n" + "".join(
+        f"9999-{month:02d},0\n" for month in range(2, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source, annual_budget=target)
+    assert result.returncode == 0, result.stderr
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert len(rows) == 12
+    assert rows[0]["net_sales_cad"] == "9999999999999999999.99"
+    assert rows[0]["store_share_pct"] == "100.0000"
+    assert [int(row["store_budget_cad"]) for row in rows] == [target] + [0] * 11
+    assert sum(int(row["ontario_budget_cad"]) for row in rows) == target
+
+
+def test_pos_budget_reports_an_amount_above_the_python_digit_limit(tmp_path):
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    if not limit or limit >= csv.field_size_limit():
+        pytest.skip("Python's integer digit limit is disabled or exceeds the CSV field limit")
+    source = tmp_path / "overlong-amount.csv"
+    source.write_text("month,net_sales_cad\n2025-01," + "9" * (limit + 1) + "\n", encoding="utf-8")
+
+    result = _run_budget(tmp_path, source)
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "line 2, column 2 ('net_sales_cad')" in result.stderr
+    assert "amount has too many digits" in result.stderr
 
 
 def test_pos_budget_breaks_whole_dollar_ties_by_month(tmp_path):

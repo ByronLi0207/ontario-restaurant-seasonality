@@ -2,6 +2,7 @@ import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier, Event
 from types import ModuleType
 
@@ -135,7 +136,48 @@ def test_concurrent_writers_publish_only_complete_generations(tmp_path, renderer
         _check_generation(generation, "first")
 
 
-def test_concurrent_renders_keep_each_temporary_matplotlib_scope(tmp_path, renderer, monkeypatch):
+@pytest.mark.parametrize(
+    ("custom_cache", "ignore_system_fonts", "expected_ignore"),
+    [(False, None, "1"), (False, "", ""), (True, None, None)],
+)
+def test_report_reruns_reuse_font_cache_and_honor_overrides(
+    tmp_path, renderer, monkeypatch, custom_cache, ignore_system_fonts, expected_ignore,
+):
+    output = tmp_path / "reports"
+    expected_cache = tmp_path / "custom-cache" if custom_cache else output / ".matplotlib"
+    if not custom_cache and ignore_system_fonts == "":
+        expected_cache = output / ".matplotlib" / "system-fonts"
+    monkeypatch.delenv("MPLCONFIGDIR")
+    if custom_cache:
+        monkeypatch.setenv("MPLCONFIGDIR", str(expected_cache))
+    monkeypatch.delenv("MPL_IGNORE_SYSTEM_FONTS", raising=False)
+    if ignore_system_fonts is not None:
+        monkeypatch.setenv("MPL_IGNORE_SYSTEM_FONTS", ignore_system_fonts)
+
+    write_reports = renderer.write_reports
+    cache_hits = []
+
+    def check_font_cache(*args):
+        cache = Path(os.environ["MPLCONFIGDIR"])
+        cache.mkdir(parents=True, exist_ok=True)
+        font_list = cache / "fontlist-test.json"
+        cache_hits.append(font_list.is_file())
+        font_list.touch()
+        assert os.getenv("MPL_IGNORE_SYSTEM_FONTS") == expected_ignore
+        write_reports(*args)
+
+    monkeypatch.setattr(renderer, "write_reports", check_font_cache)
+    for _ in range(2):
+        cli._build(output, snapshot=True)
+        _check_generation(_latest(output), "first")
+        assert os.getenv("MPLCONFIGDIR") == (str(expected_cache) if custom_cache else None)
+        assert os.getenv("MPL_IGNORE_SYSTEM_FONTS") == ignore_system_fonts
+
+    assert cache_hits == [False, True]
+    assert (expected_cache / "fontlist-test.json").is_file()
+
+
+def test_concurrent_renders_keep_each_matplotlib_environment_scope(tmp_path, renderer, monkeypatch):
     monkeypatch.delenv("MPLCONFIGDIR")
     first_rendering = Event()
     second_requested = Event()

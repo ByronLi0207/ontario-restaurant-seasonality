@@ -73,7 +73,7 @@ jobs:
       - name: Compare staged content with the release
         run: uv run --locked python scripts/check_release.py output/staged
       - name: Check public text
-        run: uv run --locked python scripts/check_public_text.py output/ci output/staged
+        run: uv run --locked python scripts/check_public_text.py output/ci/latest.json output/ci/runs output/staged
       - name: Rebuild and verify the staged workbook
         if: runner.os == 'Linux' && matrix.python-version == '3.12'
         run: |
@@ -81,9 +81,9 @@ jobs:
           uv run --locked python scripts/build_budget_workbook.py --verify-calculations --source-dir output/staged --workbook output/staged-workbook.xlsx
       - name: Check visible chart text
         if: runner.os == 'Linux' && matrix.python-version == '3.12'
-        run: uv run --locked python scripts/check_public_text.py --ocr output/ci output/staged output/staged-workbook.xlsx
+        run: uv run --locked python scripts/check_public_text.py --ocr output/ci/latest.json output/ci/runs output/staged output/staged-workbook.xlsx
       - name: Check live download on manual runs
         if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux' && matrix.python-version == '3.12'
         run: |
           uv run --locked python -m data_report --save-source-zip --output-dir output/live
-          uv run --locked python scripts/check_public_text.py output/live
+          uv run --locked python scripts/check_public_text.py output/live/latest.json output/live/runs

@@ -8,7 +8,7 @@ uv run --locked pytest -q
 uv run --locked python -m data_report --snapshot --output-dir output/ci
 uv run --locked python scripts/package_report.py output/ci --staging-root output/staged
 uv run --locked python scripts/check_release.py output/staged
-uv run --locked python scripts/check_public_text.py output/ci output/staged
+uv run --locked python scripts/check_public_text.py output/ci/latest.json output/ci/runs output/staged
 ```
 
 GitHub Actions runs the snapshot workflow on Ubuntu with Python 3.9 through 3.13 and on Windows with Python 3.12. The Ubuntu Python 3.12 job uses LibreOffice Calc to exercise the worksheet with edited inputs and verify the staged workbook. That job also checks visible chart text with Tesseract. The Windows job verifies that the snapshot keeps its LF bytes with Git CRLF conversion enabled. Manual workflow runs also test live download on Ubuntu.
@@ -70,6 +70,6 @@ PY
 
 Use the bundled data slice for routine tests. Report download failures with the source URL, error, and Python version. When changing the analysis, include a small input with known expected results and explain how the change affects interpretation. Preserve source attribution on distributed data and derived reports.
 
-Before publishing updated examples, review both PDFs and the previews for readability and clipped labels. Check displayed names, attribution, and author metadata separately. Run `uv run --locked python scripts/check_public_text.py --ocr output/release output/review` with the Tesseract language models listed in [CI](.github/workflows/ci.yml). This checks current PNGs and raster images embedded in PDFs for CJK characters. The regular scan checks extractable text, metadata, and common disclosure patterns across the public files and reachable history.
+Before publishing updated examples, review both PDFs and the previews for readability and clipped labels. Check displayed names, attribution, and author metadata separately. Run `uv run --locked python scripts/check_public_text.py --ocr output/release/latest.json output/release/runs output/review` with the Tesseract language models listed in [CI](../.github/workflows/ci.yml). This checks current PNGs and raster images embedded in PDFs for CJK characters. The regular scan checks extractable text, metadata, and common disclosure patterns across the public files and reachable history. The report command keeps a local font cache at the output root.
 
 Project text and commit messages are in English. Keep local paths, personal information, and downloaded caches out of commits. Use the placeholders in the release template until the repository owner supplies public author and account details.

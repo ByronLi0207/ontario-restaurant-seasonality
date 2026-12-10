@@ -14,10 +14,11 @@ from .data import load_snapshot
 
 _REFERENCE_MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
 _AMOUNT = re.compile(r"\$?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.([0-9]{1,2}))?")
+_UNDECODED_BYTE = re.compile("[\udc80-\udcff]")
 
 
 def _records(stream):
-    reader = csv.reader(stream, strict=True)
+    reader = csv.reader(stream, strict=True, skipinitialspace=True)
     while True:
         line = reader.line_num + 1
         try:
@@ -25,8 +26,14 @@ def _records(stream):
         except StopIteration:
             return
         except csv.Error as error:
-            raise ValueError(f"line {line}: invalid CSV record ({error})") from error
-        if len(row) > 1 or (row and row[0].strip()):
+            raise ValueError(
+                f"line {line}: invalid CSV record ({error}). "
+                "Close quoted fields, double quotes inside them, and place commas directly after closing quotes."
+            ) from error
+        for column, value in enumerate(row, start=1):
+            if _UNDECODED_BYTE.search(value):
+                raise ValueError(f"line {line}, column {column}: invalid UTF-8. Re-export as UTF-8 CSV.")
+        if any(value.strip() for value in row):
             yield line, row
 
 
@@ -35,15 +42,19 @@ def _cell(line, column, field):
 
 
 def _read_monthly_sales(path):
-    with path.open(encoding="utf-8-sig", newline="") as stream:
+    # Keep invalid bytes until parsing can identify their row and column.
+    with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
         records = _records(stream)
         header_line, raw_header = next(records, (1, []))
-        header = [field.strip().casefold() for field in raw_header]
+        header = ["_".join(field.casefold().split()) for field in raw_header]
         columns = {}
         for field in ("month", "net_sales_cad"):
             matches = [column for column, name in enumerate(header) if name == field]
             if not matches:
-                raise ValueError(f"line {header_line}, column {field!r}: missing required header")
+                raise ValueError(
+                    f"line {header_line}, column {field!r}: missing required header. "
+                    "Use comma-separated columns named month and net_sales_cad."
+                )
             if len(matches) > 1:
                 raise ValueError(f"{_cell(header_line, matches[1], field)}: duplicate header")
             columns[field] = matches[0]
@@ -55,14 +66,18 @@ def _read_monthly_sales(path):
         for line, row in records:
             if len(row) < len(header):
                 column = len(row)
-                raise ValueError(f"{_cell(line, column, header[column])}: missing field")
+                raise ValueError(
+                    f"{_cell(line, column, header[column])}: missing field. Match the columns in the header."
+                )
             if len(row) > len(header):
                 raise ValueError(
                     f"line {line}, column {len(header) + 1}: extra field. "
-                    "Quote amounts with thousands separators."
+                    "Match the columns in the header and quote amounts with thousands separators."
                 )
             reference = row[month_column].strip()
             month_cell = _cell(line, month_column, "month")
+            if not reference:
+                raise ValueError(f"{month_cell}: missing month. Enter the month in YYYY-MM format.")
             if not _REFERENCE_MONTH.fullmatch(reference) or reference[:4] == "0000":
                 raise ValueError(f"{month_cell}: expected a calendar month in YYYY-MM format")
             row_year, raw_month = reference.split("-")
@@ -72,24 +87,37 @@ def _read_monthly_sales(path):
             if row_year != year:
                 raise ValueError(f"{month_cell}: expected a month in {year}, found {reference}")
             if month in sales:
-                raise ValueError(f"{month_cell}: duplicate month {reference}")
+                raise ValueError(
+                    f"{month_cell}: duplicate month {reference}. "
+                    "Total transactions by month and keep one row per month."
+                )
 
-            amount = _AMOUNT.fullmatch(row[amount_column].strip())
+            amount_cell = _cell(line, amount_column, "net_sales_cad")
+            raw_amount = row[amount_column].strip()
+            if not raw_amount:
+                raise ValueError(f"{amount_cell}: missing amount. Enter net sales before tax, or 0 if closed.")
+            amount = _AMOUNT.fullmatch(raw_amount)
             if not amount:
-                amount_cell = _cell(line, amount_column, "net_sales_cad")
                 raise ValueError(f"{amount_cell}: expected a nonnegative CAD amount with up to two decimals")
             dollars, cents = amount.groups()
-            sales[month] = int(dollars.replace(",", "")) * 100 + int((cents or "").ljust(2, "0"))
+            try:
+                whole_dollars = int(dollars.replace(",", ""))
+            except ValueError as error:
+                raise ValueError(f"{amount_cell}: amount has too many digits. Check the exported sales.") from error
+            sales[month] = whole_dollars * 100 + int((cents or "").ljust(2, "0"))
 
     month_header = _cell(header_line, month_column, "month")
     if year is None:
         raise ValueError(f"{month_header}: expected 12 monthly rows for one calendar year")
     missing = [f"{year}-{month:02d}" for month in MONTHS if month not in sales]
     if missing:
-        raise ValueError(f"{month_header}: missing months {', '.join(missing)}")
+        raise ValueError(f"{month_header}: missing months {', '.join(missing)}. Add one row per missing month.")
     if not any(sales.values()):
         amount_header = _cell(header_line, amount_column, "net_sales_cad")
-        raise ValueError(f"{amount_header}: annual net sales must be greater than zero")
+        raise ValueError(
+            f"{amount_header}: annual net sales must be greater than zero. "
+            "Use a year with at least one positive sales month."
+        )
     return year, sales
 
 

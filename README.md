@@ -12,15 +12,15 @@ An index of 100 is the average month of the same year. The shaded range is the l
 
 ## Split your own annual budget
 
-Needs [uv](https://docs.astral.sh/uv/) and Python 3.9 to 3.13.
+Needs Git, [uv](https://docs.astral.sh/uv/), and Python 3.9 to 3.13.
 
 ```sh
 git clone https://github.com/ByronLi0207/ontario-restaurant-seasonality.git
 cd ontario-restaurant-seasonality
-uv run python -m data_report --snapshot --annual-budget-cad 960000
+uv run --locked python -m data_report --snapshot --annual-budget-cad 960000
 ```
 
-The command prints the folder it wrote to. `annual-budget.csv` in that folder has one row per month and format:
+Open the printed `output/runs/<id>/annual-budget.csv` path. The file has one row per month and format. The first three rows are shown below.
 
 ```csv
 month,series,monthly_median_index,annual_budget_share,annual_budget_cad,allocated_cad
@@ -29,7 +29,7 @@ month,series,monthly_median_index,annual_budget_share,annual_budget_cad,allocate
 03,full_service,96.810435,0.0804112450,960000,77195
 ```
 
-The same split is in a spreadsheet, [examples/annual-budget.xlsx](examples/annual-budget.xlsx), where the annual figure can be typed into a cell.
+In the [budget spreadsheet](examples/annual-budget.xlsx), enter a whole-dollar target in B4 (up to the limit in G5) and select the format in D4. The worksheet uses rounded shares, so it can move a dollar between months compared with the command. Both totals equal the target.
 
 <!-- BEGIN RELEASE WORKED BUDGET -->
 
@@ -39,11 +39,13 @@ For a standalone full-service February stress case, multiply the CAD $80,000 mon
 
 ## Split a budget from POS sales
 
-From the repository root, give the command a UTF-8 CSV with one complete calendar year of `month` (`YYYY-MM`) and `net_sales_cad` (before tax). Enter zero for a closed month and quote amounts with thousands separators.
-The command compares the store's shares with the bundled 2022-2025 Ontario benchmark for `full_service` or `limited_service`. The gap is store minus Ontario in percentage points, and both allocations sum to the target in whole CAD dollars.
+From the repository root, give the command a comma-delimited UTF-8 CSV. Total POS transactions by month before running the command. Use the headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, up to two decimal places).
+Provide all 12 months from one calendar year, one row per month. Enter zero for a closed month, fill in missing sales, and quote amounts with thousands separators (for example, `"12,500.25"`). Annual sales must be positive.
+Blank rows are ignored. Extra columns can stay if each row matches the header.
+The command compares store shares with the bundled 2022-2025 Ontario benchmark for `full_service` or `limited_service`. The gap is store minus Ontario in percentage points. Both allocations sum to the target in whole CAD dollars.
 
 ```sh
-uv run python -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000
+uv run --locked python -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000
 ```
 
 ```csv
