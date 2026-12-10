@@ -90,3 +90,26 @@ def test_multi_location_example_matches_the_guide(tmp_path):
     annual = (tmp_path / "output/location-budget-annual.csv").read_text(encoding="utf-8-sig")
     assert monthly.startswith(monthly_excerpt)
     assert annual.startswith(annual_excerpt)
+
+
+def test_budget_comparison_readme_runs_and_matches_the_guide(tmp_path):
+    readme, guide = [path.read_text(encoding="utf-8") for path in GUIDES]
+    section = guide.split("## Compare two budgets for approval\n", 1)[1].split("\n## ", 1)[0]
+    readme_row = next(line for line in readme.splitlines() if "--compare-with" in line)
+    command_text = section.split("```sh\n", 1)[1].split("\n```", 1)[0]
+    assert readme_row.split("`")[1] == command_text
+    command = shlex.split(command_text)
+    (tmp_path / "examples").mkdir()
+    for name in (command[3], command[5]):
+        shutil.copyfile(ROOT / name, tmp_path / name)
+    result = subprocess.run(
+        [sys.executable, "-S", *command[1:]], cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, check=True,
+    )
+
+    expected_stdout = section.split("```text\n", 1)[1].split("```", 1)[0]
+    assert result.stdout.replace("\\", "/") == expected_stdout
+    assert result.stderr == ""
+    expected_csv = section.split("```csv\n", 1)[1].split("```", 1)[0]
+    comparison = (tmp_path / "output/location-budget-comparison.csv").read_text(encoding="utf-8-sig")
+    assert comparison.startswith(expected_csv)

@@ -46,6 +46,7 @@ Prior-year sales shares had lower mean monthly error than the seasonal median in
 | Compare a store budget with Ontario | `python3 -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000` | [Store budget from POS sales](docs/usage.md#write-a-store-budget-from-pos-sales) |
 | Map POS headers and budget by days open | `python3 -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000` | [Budget by days open](docs/usage.md#budget-by-days-open) |
 | Budget several stores from daily POS sales | `python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-plan examples/multi-location-plan.csv` | [Budget several stores](docs/usage.md#budget-several-stores) |
+| Compare two budgets for approval | `python3 -m data_report.pos_budget examples/location-budget-original.csv --compare-with examples/location-budget-adjusted.csv --budget-month 2027-02` | [Compare two budgets](docs/usage.md#compare-two-budgets-for-approval) |
 | Try a real restaurant's beverage receipts | `python3 -m data_report.pos_budget examples/austin-2025-cad.csv --series full_service --annual-budget-cad 3549006` | [Austin receipts case](docs/case-austin-receipts.md) |
 | Build the report from bundled data | `uv run --locked python -m data_report --report --snapshot` | [Read or rebuild the report](docs/usage.md#read-or-rebuild-the-report) |
 

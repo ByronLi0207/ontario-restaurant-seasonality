@@ -1,0 +1,25 @@
+﻿Store ID,Budget month,Planned open days,Store budget (CAD),Ontario budget (CAD),Store minus Ontario (CAD),Restaurant format,Sales history month,Historical open days,Budget basis
+NL-017,2027-01,27,86876,74254,12622,Full service,2025-01,3,Store sales per open day
+NL-017,2027-02,16,45164,47877,-2713,Full service,2025-02,2,Store sales per open day
+NL-017,2027-03,27,85972,85374,598,Full service,2025-03,3,Store sales per open day
+NL-017,2027-04,26,85053,83171,1882,Full service,2025-04,3,Store sales per open day
+NL-017,2027-05,27,87924,92535,-4611,Full service,2025-05,2,Store sales per open day
+NL-017,2027-06,26,91675,94877,-3202,Full service,2025-06,3,Store sales per open day
+NL-017,2027-07,28,104358,97672,6686,Full service,2025-07,3,Store sales per open day
+NL-017,2027-08,28,100132,99894,238,Full service,2025-08,2,Store sales per open day
+NL-017,2027-09,26,84704,89467,-4763,Full service,2025-09,3,Store sales per open day
+NL-017,2027-10,27,86876,88838,-1962,Full service,2025-10,3,Store sales per open day
+NL-017,2027-11,26,79683,88212,-8529,Full service,2025-11,2,Store sales per open day
+NL-017,2027-12,29,111583,107829,3754,Full service,2025-12,3,Store sales per open day
+NL-042,2027-01,28,58747,59959,-1212,Limited service,2025-01,2,Store sales per open day
+NL-042,2027-02,25,50363,55972,-5609,Limited service,2025-02,3,Store sales per open day
+NL-042,2027-03,28,62417,64301,-1884,Limited service,2025-03,3,Store sales per open day
+NL-042,2027-04,27,63143,65351,-2208,Limited service,2025-04,2,Store sales per open day
+NL-042,2027-05,28,69659,72487,-2828,Limited service,2025-05,3,Store sales per open day
+NL-042,2027-06,27,70738,71728,-990,Limited service,2025-06,3,Store sales per open day
+NL-042,2027-07,29,81498,76423,5075,Limited service,2025-07,2,Store sales per open day
+NL-042,2027-08,29,85394,76592,8802,Limited service,2025-08,3,Store sales per open day
+NL-042,2027-09,26,71838,67184,4654,Limited service,2025-09,3,Store sales per open day
+NL-042,2027-10,28,64773,72109,-7336,Limited service,2025-10,2,Store sales per open day
+NL-042,2027-11,27,61228,68609,-7381,Limited service,2025-11,3,Store sales per open day
+NL-042,2027-12,30,85202,74285,10917,Limited service,2025-12,3,Store sales per open day

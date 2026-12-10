@@ -119,6 +119,40 @@ Both budgets use the planned open days. If a store reopens after a full month of
 
 Use `--output budgets.csv` to save the monthly CSV as `budgets.csv` and the annual CSV alongside it as `budgets-annual.csv`. If your IDs have leading zeroes, set `Store ID` to Text before loading. See the [Excel CSV import steps](https://support.microsoft.com/en-us/excel/keeping-leading-zeros-and-large-numbers).
 
+If you keep trading days in a separate ledger, [prepare a daily POS export in Power Query](pos-power-query.md).
+
+## Compare two budgets for approval
+
+Save each plan's monthly location budget with a different `--output` path. Both monthly CSVs must cover the same stores and all 12 months of the same year. Pass the original first, the adjusted one with `--compare-with`, and the review month with `--budget-month`.
+
+The two bundled CSVs are synthetic budgets made from the daily POS sample above. Store `NL-017` goes from 24 to 16 planned open days in February. Run from the checkout.
+
+```sh
+python3 -m data_report.pos_budget examples/location-budget-original.csv --compare-with examples/location-budget-adjusted.csv --budget-month 2027-02
+```
+
+```text
+The 2027-02 group budget falls by CAD 21,156, from CAD 116,683 to CAD 95,527.
+Annual targets stay the same and total CAD 1,875,000.
+Compared location-budget-original.csv with location-budget-adjusted.csv.
+Open output/location-budget-comparison.csv.
+```
+
+The CSV starts with the selected month by store and the group total. A blank `Store ID` marks a group total. The remaining monthly rows show where the group budget changed. Annual rows use `YYYY` in `Period`. `Change (CAD)` is adjusted minus original, in whole Canadian dollars.
+
+```csv
+Period,Store ID,Original (CAD),Adjusted (CAD),Change (CAD),Annual check
+2027-02,NL-017,66320,45164,-21156,
+2027-02,NL-042,50363,50363,0,
+2027-02,,116683,95527,-21156,
+2027-01,,143794,145623,1829,
+2027-03,,146579,148389,1810,
+```
+
+Both allocations in a monthly location budget add up to the plan's annual target. The comparison checks each store's 12 monthly budget amounts against its 12 Ontario amounts, then flags any target changes between the two plans. Keep the annual rows and group rows out of store-by-month sums in Excel. Import `Store ID` and `Period` as Text to keep leading zeroes and month labels.
+
+Add `--output output/approval.md` to write a Markdown report for the approval instead. It shows the input file names and the review month above the tables.
+
 ## Read or rebuild the report
 
 ![Ontario's monthly sales indices are lowest in February for both restaurant formats. Full service peaks in December and limited service peaks in August.](../examples/seasonal-profile.png)

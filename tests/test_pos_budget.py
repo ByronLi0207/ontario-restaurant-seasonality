@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 from calendar import monthrange
+from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from itertools import combinations
@@ -545,6 +546,48 @@ def _run_location_budget(directory, source=LOCATION_SALES, plan=LOCATION_PLAN, o
          "--location-plan", str(plan), *options],
         cwd=directory, env=dict(os.environ, PYTHONPATH=str(ROOT)),
         capture_output=True, text=True, timeout=15,
+    )
+
+
+def test_power_query_examples_join_to_the_budget_input(tmp_path):
+    # Check the documented left join without depending on an Excel installation.
+    with (ROOT / "examples/daily-pos-export.csv").open(encoding="utf-8-sig", newline="") as stream:
+        raw = csv.reader(stream)
+        assert [" ".join(header.lower().split()) for header in next(raw)] == [
+            "date", "location id", "net sales", "net orders",
+        ]
+        sales = {}
+        for day, store, amount, orders in (row for row in raw if row):
+            parsed = datetime.strptime(day, "%m/%d/%Y").date() if "/" in day else date.fromisoformat(day)
+            key = parsed.isoformat(), store
+            assert key not in sales
+            assert int(orders) >= 0
+            sales[key] = amount
+
+    with (ROOT / "examples/trading-day-ledger.csv").open(encoding="utf-8-sig", newline="") as stream:
+        ready = []
+        for row in csv.DictReader(stream):
+            key = row["Date"], row["Location ID"]
+            if row["Status"] == "Open":
+                ready.append((*key, sales.pop(key), "1"))
+            else:
+                assert row["Status"] == "Closed" and key not in sales
+                ready.append((*key, "0.00", "0"))
+    assert not sales
+
+    columns = ("Business Date", "Location", "Net Sales (CAD)", "Trading Day")
+    with LOCATION_SALES.open(encoding="utf-8-sig", newline="") as stream:
+        assert ready == [tuple(row[column] for column in columns) for row in csv.DictReader(stream)]
+
+    source = tmp_path / "pos-ready.csv"
+    with source.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(columns)
+        writer.writerows(ready)
+    result = _run_location_budget(tmp_path, source)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == (
+        "Split CAD 1,875,000 across 12 months for 2 stores using sales per open day."
     )
 
 

@@ -8,6 +8,7 @@ from calendar import monthrange
 from contextlib import contextmanager
 from datetime import date
 from fractions import Fraction
+from html import escape
 from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
@@ -31,6 +32,7 @@ _LOCATION_HEADERS = (
     "Historical open days", "Budget basis",
 )
 _LOCATION_ANNUAL_HEADERS = ("Store ID", "Annual target (CAD)", "Store budget (CAD)", "Ontario budget (CAD)")
+_COMPARISON_AMOUNTS = ("Original (CAD)", "Adjusted (CAD)", "Change (CAD)")
 _FORMAT_NAMES = {"full_service": "Full service", "limited_service": "Limited service"}
 
 
@@ -574,9 +576,168 @@ def _build_location_budget(sales_csv, plan, output, details):
     return 0
 
 
+def _read_comparison_budget(path, year, original_stores=None):
+    with _csv_input(path) as (records, header_line, header):
+        location = _location_column(header, header_line)
+        period = _column(header, header_line, "Budget month")
+        amounts = [_column(header, header_line, field) for field in ("Store budget (CAD)", "Ontario budget (CAD)")]
+        budgets = {}
+        targets = {}
+        for line, row in _sized_rows(records, header):
+            key_cell = _cell(line, location, header[location])
+            key = _location_key(row, location, key_cell)
+            if original_stores is not None and key not in original_stores:
+                raise ValueError(f"{key_cell}: store {key!r} is absent from the original budget. Use the same stores.")
+            month_cell = _cell(line, period, header[period])
+            budget_date = _location_date(row[period], month_cell, monthly=True)
+            if budget_date.year != year:
+                raise ValueError(f"{month_cell}: expected budget year {year:04d}. Match the year in --budget-month.")
+            by_month = budgets.setdefault(key, {})
+            if budget_date.month in by_month:
+                raise ValueError(f"{month_cell}: duplicate month for store {key!r}. Keep one row per store and month.")
+            dollars = []
+            for column in amounts:
+                cell = _cell(line, column, header[column])
+                value = row[column].strip()
+                if not value:
+                    raise ValueError(f"{cell}: missing budget. Enter a whole CAD dollar amount, or 0 if closed.")
+                cents = _read_amount(value, cell)
+                if cents % 100:
+                    raise ValueError(f"{cell}: enter a budget in whole CAD dollars.")
+                dollars.append(cents // 100)
+            by_month[budget_date.month] = dollars[0]
+            targets[key] = targets.get(key, 0) + dollars[1]
+
+        id_header = _cell(header_line, location, header[location])
+        period_header = _cell(header_line, period, header[period])
+        if not budgets:
+            raise ValueError(f"{period_header}: no budget rows. Use a monthly location-budget CSV.")
+        if original_stores is not None and original_stores.keys() - budgets.keys():
+            missing = ", ".join(repr(key) for key in sorted(original_stores.keys() - budgets.keys()))
+            raise ValueError(f"{id_header}: missing stores {missing}. Use the same stores in both budgets.")
+        for key, by_month in budgets.items():
+            _require_location_months(by_month, year, key, period_header, "Use all 12 months for each store.")
+            total = sum(by_month.values())
+            if total != targets[key]:
+                cell = _cell(header_line, amounts[0], header[amounts[0]])
+                raise ValueError(
+                    f"{cell}: store {key!r} totals CAD {total:,} but its Ontario budget totals CAD {targets[key]:,}. "
+                    "Rebuild the monthly budget from its opening plan."
+                )
+    return budgets, targets
+
+
+def _comparison_markdown(value):
+    return re.sub(r"([\\`*_\[\]|])", r"\\\1", escape(value).replace("\r", "&#13;").replace("\n", "&#10;"))
+
+
+def _comparison_source_names(original, adjusted):
+    for depth in range(1, max(len(original.parts), len(adjusted.parts)) + 1):
+        original_name = Path(*original.parts[-depth:]).as_posix()
+        adjusted_name = Path(*adjusted.parts[-depth:]).as_posix()
+        if original_name != adjusted_name:
+            return original_name, adjusted_name
+    return original.name, adjusted.name
+
+
+def _write_comparison(output, source_names, month, selected, other_months, annual):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".budget-comparison-", dir=output.parent) as scratch:
+        pending = Path(scratch) / output.name
+        if output.suffix.lower() == ".csv":
+            with pending.open("w", encoding="utf-8-sig", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(("Period", "Store ID", *_COMPARISON_AMOUNTS, "Annual check"))
+                writer.writerows((month, key, before, after, after - before, "") for key, before, after in selected)
+                writer.writerows((period, "", before, after, after - before, "") for period, before, after in other_months)
+                writer.writerows((month[:4], key, before, after, after - before, check)
+                                 for key, before, after, check in annual)
+        else:
+            with pending.open("w", encoding="utf-8", newline="\n") as stream:
+                original_name, adjusted_name = map(_comparison_markdown, source_names)
+                print(f"# Budget comparison for {month}\n", file=stream)
+                print(f"Original file is {original_name}. Adjusted file is {adjusted_name}. "
+                      "Amounts are in whole Canadian dollars. Change is adjusted minus original.\n", file=stream)
+                print("| Store ID | Original | Adjusted | Change |\n| --- | ---: | ---: | ---: |", file=stream)
+                for key, before, after in selected:
+                    label = _comparison_markdown(key) if key else "**Group total**"
+                    print(f"| {label} | {before:,} | {after:,} | {after - before:,} |", file=stream)
+                print("\n## Group changes in other months\n", file=stream)
+                if other_months:
+                    print("| Month | Original | Adjusted | Change |\n| --- | ---: | ---: | ---: |", file=stream)
+                    for period, before, after in other_months:
+                        print(f"| {period} | {before:,} | {after:,} | {after - before:,} |", file=stream)
+                else:
+                    print("The group budget stays the same in the other months.", file=stream)
+                print(f"\n## {month[:4]} annual target check\n", file=stream)
+                print("Each annual store total matches the target from its Ontario budget.\n", file=stream)
+                print("| Store ID | Original | Adjusted | Change | Annual check |\n"
+                      "| --- | ---: | ---: | ---: | --- |", file=stream)
+                for key, before, after, check in annual:
+                    label = _comparison_markdown(key) if key else "**Group total**"
+                    print(f"| {label} | {before:,} | {after:,} | {after - before:,} | {check} |", file=stream)
+        overwritten = output.exists() or output.is_symlink()
+        pending.replace(output)
+    return overwritten
+
+
+def _compare_location_budgets(original, adjusted, selected_date, output, details):
+    try:
+        if output.resolve() in (original.resolve(), adjusted.resolve()):
+            raise ValueError(f"{output}: output would replace an input file. Choose a different --output path.")
+        if output.is_dir():
+            raise ValueError(f"{output}: output path is a directory. Choose a different --output path.")
+        year, month = selected_date.year, selected_date.month
+        month_label = f"{year:04d}-{month:02d}"
+        before, original_targets = _read_comparison_budget(original, year)
+        after, adjusted_targets = _read_comparison_budget(adjusted, year, before)
+        group_months = {m: (sum(store[m] for store in before.values()), sum(store[m] for store in after.values()))
+                        for m in MONTHS}
+        selected = [(key, before[key][month], after[key][month]) for key in sorted(before)]
+        selected.append(("", *group_months[month]))
+        other_months = [(f"{year:04d}-{m:02d}", a, b) for m, (a, b) in group_months.items() if m != month and a != b]
+        changed_targets = sum(original_targets[key] != adjusted_targets[key] for key in before)
+        annual = [(key, original_targets[key], adjusted_targets[key],
+                   "Target changed" if original_targets[key] != adjusted_targets[key] else "Target unchanged")
+                  for key in sorted(before)]
+        annual_before, annual_after = sum(original_targets.values()), sum(adjusted_targets.values())
+        annual.append(("", annual_before, annual_after, "Store targets changed" if changed_targets else "Target unchanged"))
+        source_names = _comparison_source_names(original, adjusted)
+        overwritten = _write_comparison(output, source_names, month_label, selected, other_months, annual)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+    group_before, group_after = group_months[month]
+    change = group_after - group_before
+    if change:
+        direction = "rises" if change > 0 else "falls"
+        print(f"The {month_label} group budget {direction} by CAD {abs(change):,}, "
+              f"from CAD {group_before:,} to CAD {group_after:,}.")
+    else:
+        print(f"The {month_label} group budget stays at CAD {group_before:,}.")
+    if changed_targets:
+        label = "store" if changed_targets == 1 else "stores"
+        if annual_before == annual_after:
+            group_target = f"The group target stays at CAD {annual_before:,}."
+        else:
+            group_target = f"The group target goes from CAD {annual_before:,} to CAD {annual_after:,}."
+        print(f"Annual targets change for {changed_targets} {label}. {group_target}")
+    else:
+        print(f"Annual targets stay the same and total CAD {annual_before:,}.")
+    print(f"Compared {source_names[0]} with {source_names[1]}.")
+    print(f"Open {output}.", flush=True)
+    if overwritten:
+        print(f"Overwrote {output}. Use --output to keep separate comparisons.", file=sys.stderr)
+    if details:
+        print("Change is adjusted minus original. For each store and plan, the annual check compares "
+              "the sum of its monthly store budgets with the sum of its monthly Ontario budgets.", file=sys.stderr)
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sales_csv", type=Path, help="Monthly POS sales CSV or daily POS sales with --location-plan.")
+    parser.add_argument("sales_csv", type=Path, help="POS sales CSV or original location budget with --compare-with.")
     monthly_options = [
         parser.add_argument("--series", action="append", choices=SERIES,
                             help="Ontario restaurant format."),
@@ -594,13 +755,18 @@ def main(argv=None):
     location_options = [
         parser.add_argument("--location-plan", action="append", type=Path, metavar="FILE",
                             help="CSV with monthly opening plans, targets and formats for daily POS sales."),
-        parser.add_argument("--output", action="append", type=Path, metavar="FILE",
-                            help="Monthly CSV path for --location-plan (default: output/location-budget.csv). "
-                                 "The annual check adds -annual to the file name."),
     ]
+    comparison_options = [
+        parser.add_argument("--compare-with", action="append", type=Path, metavar="FILE",
+                            help="Adjusted monthly location budget CSV to compare with the original."),
+        parser.add_argument("--budget-month", action="append", metavar="YYYY-MM", help="Month to compare."),
+    ]
+    output_option = parser.add_argument("--output", action="append", type=Path, metavar="FILE",
+                                        help="Monthly CSV path for --location-plan or CSV or Markdown path for "
+                                             "--compare-with. The location plan annual check adds -annual to its path.")
     parser.add_argument("--details", action="store_true", help="Explain the budget basis on standard error.")
     args = parser.parse_args(argv)
-    for option in monthly_options + location_options:
+    for option in monthly_options + location_options + comparison_options + [output_option]:
         values = getattr(args, option.dest)
         if values is None:
             continue
@@ -613,6 +779,22 @@ def main(argv=None):
                     f"Keep one value for {flag}."
                 )
         setattr(args, option.dest, values[-1])
+    if args.compare_with is not None:
+        for option in monthly_options + location_options:
+            if getattr(args, option.dest) is not None:
+                parser.error(f"Remove {option.option_strings[0]} with --compare-with. Use two monthly location budgets.")
+        if args.budget_month is None:
+            parser.error("--compare-with requires --budget-month YYYY-MM.")
+        try:
+            selected_date = _location_date(args.budget_month, "--budget-month", monthly=True)
+        except ValueError as error:
+            parser.error(str(error))
+        output = args.output or Path("output/location-budget-comparison.csv")
+        if output.suffix.lower() not in (".csv", ".md"):
+            parser.error(f"{output}: use a .csv or .md file with --output for a comparison.")
+        return _compare_location_budgets(args.sales_csv, args.compare_with, selected_date, output, args.details)
+    if args.budget_month is not None:
+        parser.error("--budget-month requires --compare-with.")
     if args.location_plan is not None:
         for option in monthly_options:
             if getattr(args, option.dest) is not None:
@@ -622,7 +804,7 @@ def main(argv=None):
             parser.error(f"{output}: use a .csv file with --output.")
         return _build_location_budget(args.sales_csv, args.location_plan, output, args.details)
     if args.output is not None:
-        parser.error("--output requires --location-plan. Redirect standard output to save a monthly POS budget.")
+        parser.error("--output requires --location-plan or --compare-with. Redirect standard output to save a monthly POS budget.")
     missing = [flag for flag, value in (("--series", args.series), ("--annual-budget-cad", args.annual_budget_cad))
                if value is None]
     if missing:
