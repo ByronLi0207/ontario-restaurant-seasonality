@@ -1,8 +1,6 @@
 # ontario-restaurant-seasonality
 
-Ontario restaurant owners and analysts can use this project to split a yearly sales target
-into monthly budgets and see how their store's sales pattern compares with the province's.
-It covers full-service restaurants and limited-service eating places.
+Split a yearly restaurant sales target into monthly budgets and compare your store's sales pattern with Ontario's.
 
 ![Ontario's monthly sales indices are lowest in February for both restaurant formats. Full service peaks in December and limited service peaks in August.](examples/seasonal-profile.png)
 
@@ -14,43 +12,40 @@ Install [uv](https://docs.astral.sh/uv/) to rebuild the report.
 
 ## Write an Ontario budget CSV
 
+To work in a spreadsheet, open the [budget workbook](examples/annual-budget.xlsx)
+and [enter your target and sales](docs/usage.md#start-with-the-budget-workbook).
+
 ```sh
 python3 -m data_report --series full_service --annual-budget-cad 960000
 ```
 
 ```text
 Split CAD 960,000 across 12 months for full-service restaurants.
-Open output/annual-budget.csv.
+Open output/annual-budget-full_service.csv.
 ```
 
 The 12 monthly allocations add up to the target in whole Canadian dollars.
 In the CSV, `annual_budget_share` is the fraction of the target assigned to each month.
 `allocated_cad` is that month's budget after rounding.
 
+Use `--series limited_service` for limited-service eating places. Each format has its own file.
+See the [budget options](docs/usage.md#write-an-ontario-budget-csv) to save another run in a separate folder.
+
+Prior-year sales shares had lower mean monthly error than the seasonal median in all four
+[provincial backtests](examples/report.md#retrospective-allocation-checks-for-2024-and-2025).
+
 ## More commands
 
 | Task | Command | Guide |
 | --- | --- | --- |
-| Budget for limited-service eating places | `python3 -m data_report --series limited_service --annual-budget-cad 960000` | [Ontario budget CSV](docs/usage.md#write-an-ontario-budget-csv) |
-| Save the Ontario budget in a different folder | `python3 -m data_report --series full_service --annual-budget-cad 960000 --output-dir output/ontario` | [Ontario budget CSV](docs/usage.md#write-an-ontario-budget-csv) |
-| Show the Ontario budget's data source and date | `python3 -m data_report --series full_service --annual-budget-cad 960000 --details` | [Ontario budget CSV](docs/usage.md#write-an-ontario-budget-csv) |
 | Compare a store budget with Ontario | `python3 -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000` | [Store budget from POS sales](docs/usage.md#write-a-store-budget-from-pos-sales) |
-| Save the store budget as CSV | `python3 -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000 > store-budget.csv` | [Store budget from POS sales](docs/usage.md#write-a-store-budget-from-pos-sales) |
-| Map POS headers and budget by days open | `uv run --locked python -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000` | [Budget by days open](docs/usage.md#budget-by-days-open) |
-| Show how the store budget was calculated | `python3 -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000 --details` | [Store budget from POS sales](docs/usage.md#write-a-store-budget-from-pos-sales) |
-| Supply next year's opening days in a separate CSV | `python3 -m data_report.pos_budget sales-days.csv --series full_service --annual-budget-cad 960000 --planned-days plan.csv` | [Make a separate opening schedule](docs/usage.md#make-a-separate-opening-schedule) |
+| Map POS headers and budget by days open | `python3 -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000` | [Budget by days open](docs/usage.md#budget-by-days-open) |
 | Build the report from bundled data | `uv run --locked python -m data_report --report --snapshot` | [Read or rebuild the report](docs/usage.md#read-or-rebuild-the-report) |
-| Build the report from the latest data release | `uv run --locked python -m data_report --report` | [Read or rebuild the report](docs/usage.md#read-or-rebuild-the-report) |
-| Keep a copy of the latest data release | `uv run --locked python -m data_report --report --save-source-zip` | [Read or rebuild the report](docs/usage.md#read-or-rebuild-the-report) |
 
-The [budget workbook](examples/annual-budget.xlsx) runs in a spreadsheet.
-See [where to enter your target and sales](docs/usage.md#start-with-the-budget-workbook).
+For a separate opening schedule, [create both sample CSVs and run the example](docs/usage.md#make-a-separate-opening-schedule).
 
 Read the [one-page summary](examples/summary.pdf), the [full report](examples/ontario-restaurant-seasonality.pdf),
-or the [chart data](examples/chart-data.html).
-
-Make the two sample CSVs before running the separate-schedule command.
-The latest-data commands download the current Statistics Canada table.
+or the [chart data](examples/chart-data.md).
 
 ## Input format
 

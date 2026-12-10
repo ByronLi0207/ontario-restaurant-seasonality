@@ -4,24 +4,15 @@
 
 Open the [budget workbook](../examples/annual-budget.xlsx). Enter a whole-dollar target in B4, up to the limit shown in G5, and pick a restaurant format in D4.
 
-To compare with store sales, enter the year of your POS records in B6, monthly sales in B9:B20, and days open in C9:C20. Columns E to G show how your sales shares compare with Ontario's. Column I, `Ontario budget (CAD)`, always splits the target using the provincial shares. The workbook rounds those shares before allocating dollars, which can shift a dollar between months compared with the command below.
-
-The benchmark uses 2022–2025. Repeating the prior year's sales shares had lower error than the seasonal median in all four [provincial backtests](../examples/report.md#retrospective-allocation-checks-for-2024-and-2025). For full service in 2024, the mean monthly errors were 0.21 and 0.49 percentage points, respectively.
+To compare with store sales, enter the year of your POS records in B6, monthly sales in B9:B20, and days open in C9:C20. Columns E to G show how your sales shares compare with Ontario's. Column I, `Ontario budget (CAD)`, splits the target using the provincial shares. The workbook rounds those shares before allocating dollars, which can shift a dollar between months compared with the CLI budget.
 
 ## Write an Ontario budget CSV
 
-Run the budget commands from the repository checkout with Python 3.9 to 3.13.
-
-```sh
-python3 -m data_report --series full_service --annual-budget-cad 960000
-```
-
-```text
-Split CAD 960,000 across 12 months for full-service restaurants.
-Open output/annual-budget.csv.
-```
-
-The 12 monthly allocations add up to the target in whole Canadian dollars. Use `--series limited_service` for limited-service eating places. `--output-dir` sets the folder. `--details` shows the benchmark source and retrieval date.
+See the [Ontario budget example](../README.md#write-an-ontario-budget-csv) for the command.
+Use `--series limited_service` for limited-service eating places.
+The file name includes the format. A rerun in the same folder warns when it replaces that format's file.
+Use `--output-dir output/ontario` to save the budget in a different folder.
+Use `--details` to see the benchmark source and retrieval date.
 
 ## Write a store budget from POS sales
 
@@ -47,17 +38,25 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 
 The share gap is store minus Ontario, in percentage points. Each of the two budget columns adds up to the annual target.
 
-Use `--details` to explain how the store and Ontario shares are calculated.
+Use `--month-column` and `--sales-column` to read different POS headers with the same CSV output columns.
+Use `--plan-year 2027` to add `budget_month`, `series`, `budget_gap_cad`, and `basis` to the CSV.
+`source_month` still names the month in the POS file. `budget_gap_cad` is the store budget minus the Ontario budget.
+Use `--details` to explain how the store and Ontario shares are calculated on standard error.
 
 ## Budget by days open
 
-Run from the cloned repository root. Map the headers from a [monthly POS sales summary](https://squareup.com/help/ca/en/article/5381-in-app-summaries-and-reports) as shown in this synthetic example. Use `days_open` or map your actual trading days. Use `planned_days` for next year or `--planned-days FILE` with `month,planned_days` for an explicit year. Omit the plan to reuse the historical schedule. Use 0 days for closures. The CSV uses Ontario calendar-day rates for comparison and marks reopened months that use an Ontario rate for the store budget. Use `--details` for the calculation and `> store-budget.csv` to save the CSV.
+Map the headers from a [monthly POS sales summary](https://squareup.com/help/ca/en/article/5381-in-app-summaries-and-reports) as shown in this synthetic example. Use `days_open` or map your actual trading days.
+An inline `planned_days` column uses the year after the POS records by default. Use `--plan-year` to set a different year.
+A separate `--planned-days FILE` uses the year in its `month` column. If you also pass `--plan-year`, the years must match.
+Omit the plan to reuse the historical day counts. With no plan or year option, budget months use the POS year.
+Use 0 days for closures. The CSV adds day counts, rates, indices, and a status for each month. Reopened months that use an Ontario rate for the store budget show `ontario_fallback`.
 
 ```sh
-uv run --locked python -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000
+python3 -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000
 ```
 
 The opening line goes to standard error. The CSV starts at the header on standard output.
+Ontario rates use calendar days. Run with `--details` for the calculation.
 
 ```text
 Split CAD 960,000 across 12 months for full-service restaurants using sales per open day.
@@ -113,7 +112,7 @@ The command produces the same CSV and terminal message as the example above.
 
 ![Ontario's monthly sales indices are lowest in February for both restaurant formats. Full service peaks in December and limited service peaks in August.](../examples/seasonal-profile.png)
 
-An index of 100 is the average month of the same year. The shaded range spans 2022–2025. See the [full report](../examples/ontario-restaurant-seasonality.pdf), [one-page summary](../examples/summary.pdf), or [chart data](../examples/chart-data.html). Install [uv](https://docs.astral.sh/uv/) to rebuild the report.
+An index of 100 is the average month of the same year. The shaded range spans 2022–2025. See the [full report](../examples/ontario-restaurant-seasonality.pdf), [one-page summary](../examples/summary.pdf), or [chart data](../examples/chart-data.md). The local report bundle also includes `chart-data.html` for the PDF's figure links. Install [uv](https://docs.astral.sh/uv/) to rebuild the report.
 
 ```sh
 uv run --locked python -m data_report --report --snapshot

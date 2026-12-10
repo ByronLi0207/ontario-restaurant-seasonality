@@ -247,14 +247,30 @@ def test_pos_budget_maps_dirty_export_headers_without_days(tmp_path):
     rows = list(csv.DictReader(result.stdout.splitlines()))
     assert len(rows) == 12
     january = rows[0]
-    assert january["source_month"] == january["budget_month"] == "2025-01"
+    assert january["source_month"] == "2025-01"
     assert january["net_sales_cad"] == "1200.50"
-    assert january["series"] == "full_service"
-    assert january["basis"] == "monthly_sales"
-    assert int(january["budget_gap_cad"]) == (
-        int(january["store_budget_cad"]) - int(january["ontario_budget_cad"])
-    )
-    assert "monthly sales" in result.stderr
+
+
+def test_pos_budget_header_mapping_preserves_output(tmp_path):
+    original = _run_budget(tmp_path, EXAMPLE)
+    mapped = _run_budget(tmp_path, EXAMPLE, options=("--month-column", "month"))
+
+    assert original.returncode == mapped.returncode == 0, (original.stderr, mapped.stderr)
+    assert mapped.stdout == original.stdout
+    assert mapped.stderr == original.stderr
+
+
+def test_pos_budget_labels_monthly_budget_with_explicit_plan_year(tmp_path):
+    original = _run_budget(tmp_path, EXAMPLE)
+    result = _run_budget(tmp_path, EXAMPLE, options=("--plan-year", "2027"))
+
+    assert result.returncode == 0, result.stderr
+    original_rows = list(csv.reader(original.stdout.splitlines()))
+    plan_rows = list(csv.reader(result.stdout.splitlines()))
+    assert [row[:7] for row in plan_rows] == original_rows
+    assert plan_rows[0][7:] == ["budget_month", "series", "budget_gap_cad", "basis"]
+    assert plan_rows[1][7:] == ["2027-01", "full_service", "-5756", "monthly_sales"]
+    assert [row[7] for row in plan_rows[1:]] == [f"2027-{month:02d}" for month in range(1, 13)]
 
 
 def _independent_ontario_daily_rates():
@@ -354,6 +370,56 @@ def test_pos_budget_autodetects_day_columns(tmp_path, inline):
     assert february["budget_month"] == ("2024-02" if inline else "2023-02")
     assert february["days_open"] == "15"
     assert february["planned_days"] == ("29" if inline else "15")
+
+
+def test_pos_budget_validates_inline_days_in_explicit_plan_year(tmp_path):
+    source = tmp_path / "sales.csv"
+    source.write_text("month,net_sales_cad,days_open,planned_days\n" + "".join(
+        f"2025-{month:02d},100,15,29\n" for month in range(1, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source, options=("--plan-year", "2028"))
+
+    assert result.returncode == 0, result.stderr
+    february = list(csv.DictReader(result.stdout.splitlines()))[1]
+    assert february["budget_month"] == "2028-02"
+    assert february["planned_days"] == "29"
+    assert february["status"] == "open"
+
+
+def test_pos_budget_reports_reused_day_count_that_does_not_fit_plan_year(tmp_path):
+    source = tmp_path / "sales.csv"
+    source.write_text("month,net_sales_cad,days_open\n" + "".join(
+        f"2024-{month:02d},100,29\n" for month in range(1, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source, options=("--plan-year", "2027"))
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    for detail in (str(source), "line 3, column 3 ('days_open')", "2027-02", "--planned-days"):
+        assert detail in result.stderr
+
+
+def test_pos_budget_reports_year_mismatch_in_external_plan(tmp_path):
+    source = tmp_path / "sales.csv"
+    source.write_text("month,net_sales_cad,days_open\n" + "".join(
+        f"2025-{month:02d},100,15\n" for month in range(1, 13)
+    ), encoding="utf-8")
+    plan = tmp_path / "plan.csv"
+    plan.write_text("month,planned_days\n" + "".join(
+        f"2026-{month:02d},20\n" for month in range(1, 13)
+    ), encoding="utf-8")
+
+    options = ("--planned-days", str(plan), "--plan-year")
+    matches = _run_budget(tmp_path, source, options=(*options, "2026"))
+    mismatch = _run_budget(tmp_path, source, options=(*options, "2027"))
+
+    assert matches.returncode == 0, matches.stderr
+    assert mismatch.returncode == 1
+    assert mismatch.stdout == ""
+    for detail in (str(plan), "line 2, column 1 ('month')", "2026-01", "--plan-year 2026"):
+        assert detail in mismatch.stderr
 
 
 @pytest.mark.parametrize(("source_row", "column", "field", "hint"), [

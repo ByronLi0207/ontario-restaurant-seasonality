@@ -151,7 +151,7 @@ def _check_plan(planned_days, sales, days_open, cell):
         )
 
 
-def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file):
+def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file, plan_year):
     with _monthly_csv(path) as (records, header_line, header):
         month_column = _column(header, header_line, month_field, "--month-column")
         amount_column = _column(header, header_line, amount_field, "--sales-column")
@@ -189,9 +189,21 @@ def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file):
                     )
             if plan_column is not None:
                 plan_cell = _cell(line, plan_column, "planned_days")
-                if year == 9999:
-                    raise ValueError(f"{plan_cell}: the following year is out of range. Use --planned-days with explicit months.")
-                planned_days[month] = _read_days(row[plan_column].strip(), plan_cell, year + 1, month)
+                scheduled_year = plan_year or year + 1
+                if scheduled_year > 9999:
+                    raise ValueError(
+                        f"{plan_cell}: the following year is out of range. "
+                        "Set --plan-year or use --planned-days with explicit months."
+                    )
+                planned_days[month] = _read_days(row[plan_column].strip(), plan_cell, scheduled_year, month)
+            elif days_column is not None and plan_file is None and plan_year is not None:
+                limit = monthrange(plan_year, month)[1]
+                if days_open[month] > limit:
+                    raise ValueError(
+                        f"{days_cell}: cannot reuse {days_open[month]} open days in "
+                        f"{plan_year:04d}-{month:02d}, which has {limit} days. "
+                        "Supply a schedule with --planned-days or choose a different --plan-year."
+                    )
 
         if not any(sales.values()):
             amount_header = _cell(header_line, amount_column, amount_field)
@@ -204,12 +216,18 @@ def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file):
         return year, sales, days_open, planned_days
 
 
-def _read_planned_days(path, sales, days_open):
+def _read_planned_days(path, sales, days_open, plan_year):
     with _monthly_csv(path) as (records, header_line, header):
         month_column = _column(header, header_line, "month")
         days_column = _column(header, header_line, "planned_days")
         planned_days = {}
         for line, row, year, month in _calendar_rows(records, header_line, header, month_column, "month"):
+            if plan_year is not None and year != plan_year:
+                month_cell = _cell(line, month_column, "month")
+                raise ValueError(
+                    f"{month_cell}: expected a month in {plan_year:04d}, found {year:04d}-{month:02d}. "
+                    f"Update the plan months or use --plan-year {year:04d}."
+                )
             cell = _cell(line, days_column, "planned_days")
             planned_days[month] = _read_days(row[days_column].strip(), cell, year, month)
         _check_plan(planned_days, sales, days_open, _cell(header_line, days_column, "planned_days"))
@@ -305,26 +323,30 @@ def main(argv=None):
     parser.add_argument("--month-column", help="POS header for months in YYYY-MM format.")
     parser.add_argument("--sales-column", help="POS header for net sales before tax in CAD.")
     parser.add_argument("--days-open-column", help="POS header for actual days open (default: days_open).")
+    parser.add_argument("--plan-year", type=int, metavar="YEAR",
+                        help="Calendar year for budget months. Must match a separate --planned-days file.")
     parser.add_argument("--planned-days", type=Path, metavar="FILE",
                         help="Separate CSV with month and planned_days, one row per month in the plan year.")
     parser.add_argument("--details", action="store_true", help="Explain the budget basis on standard error.")
     args = parser.parse_args(argv)
     if args.annual_budget_cad < 0:
         parser.error("--annual-budget-cad must be nonnegative")
+    if args.plan_year is not None and not 1 <= args.plan_year <= 9999:
+        parser.error("--plan-year must be a calendar year from 1 to 9999")
     try:
         year, sales, days_open, planned_days = _read_monthly_sales(
             args.sales_csv,
             "month" if args.month_column is None else args.month_column,
             "net_sales_cad" if args.sales_column is None else args.sales_column,
-            args.days_open_column, args.planned_days,
+            args.days_open_column, args.planned_days, args.plan_year,
         )
-        budget_year = None
+        budget_year = args.plan_year
         if args.planned_days is not None:
-            budget_year, planned_days = _read_planned_days(args.planned_days, sales, days_open)
+            budget_year, planned_days = _read_planned_days(args.planned_days, sales, days_open, args.plan_year)
         elif planned_days:
-            budget_year = year + 1
-        elif days_open or args.month_column is not None or args.sales_column is not None:
-            budget_year = year
+            budget_year = args.plan_year or year + 1
+        elif days_open:
+            budget_year = args.plan_year or year
             planned_days = days_open
 
         snapshot = Path(__file__).resolve().parents[1] / "data"

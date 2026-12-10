@@ -48,14 +48,37 @@ def test_allocation_requires_normalized_nonnegative_exact_shares():
         allocate_annual_budget({1: Fraction(1)}, -1)
 
 
+def test_budget_files_keep_both_formats_and_warn_on_overwrite(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    for series in ("full_service", "limited_service"):
+        assert cli.main(["--series", series, "--annual-budget-cad", "960000"]) == 0
+        assert capsys.readouterr().err == ""
+
+    output = tmp_path / "output"
+    full_service = output / "annual-budget-full_service.csv"
+    limited_service = output / "annual-budget-limited_service.csv"
+    assert {file.name for file in output.iterdir()} == {full_service.name, limited_service.name}
+    assert {row["series"] for row in _csv_rows(full_service)} == {"full_service"}
+    assert {row["series"] for row in _csv_rows(limited_service)} == {"limited_service"}
+    original_limited_service = limited_service.read_bytes()
+
+    assert cli.main(["--series", "full_service", "--annual-budget-cad", "1001"]) == 0
+    warning = capsys.readouterr().err
+    assert f"Overwrote {full_service.relative_to(tmp_path)}." in warning
+    assert "--output-dir" in warning
+    assert sum(int(row["allocated_cad"]) for row in _csv_rows(full_service)) == 1001
+    assert limited_service.read_bytes() == original_limited_service
+
+
 def test_custom_budget_csv_matches_report_allocations(tmp_path, monkeypatch, capsys):
     target = "1001"
     for series in ("full_service", "limited_service"):
         budget_output = tmp_path / series
+        budget_name = f"annual-budget-{series}.csv"
         assert cli.main(["--series", series, "--output-dir", str(budget_output),
                          "--annual-budget-cad", target]) == 0
-        assert {path.name for path in budget_output.iterdir()} == {"annual-budget.csv"}
-        assert str(budget_output / "annual-budget.csv") in capsys.readouterr().out
+        assert {path.name for path in budget_output.iterdir()} == {budget_name}
+        assert str(budget_output / budget_name) in capsys.readouterr().out
 
     def mock_render(bundle, cache, results, provenance):
         (bundle / "pdf").mkdir(parents=True)
@@ -77,7 +100,7 @@ def test_custom_budget_csv_matches_report_allocations(tmp_path, monkeypatch, cap
     assert len(rows) == 24
     for series in ("full_service", "limited_service"):
         series_rows = [row for row in rows if row["series"] == series]
-        assert series_rows == _csv_rows(tmp_path / series / "annual-budget.csv")
+        assert series_rows == _csv_rows(tmp_path / series / f"annual-budget-{series}.csv")
         assert [row["month"] for row in series_rows] == [f"{month:02d}" for month in range(1, 13)]
         assert all(row["annual_budget_cad"] == target for row in series_rows)
         assert sum(int(row["allocated_cad"]) for row in series_rows) == int(target)

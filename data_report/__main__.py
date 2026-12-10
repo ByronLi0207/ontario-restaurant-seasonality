@@ -100,11 +100,21 @@ def _build_budget(output_dir, series, annual_budget_cad, *, details=False):
     result = analyze(dataset.sales)[series]
     shares = annual_budget_shares(result.monthly_profile)
     output_dir.mkdir(parents=True, exist_ok=True)
-    budget_path = output_dir / ANNUAL_BUDGET_FILE
+    budget_path = output_dir / f"annual-budget-{series}.csv"
+    overwritten = False
     with TemporaryDirectory(prefix=".budget-", dir=output_dir) as scratch:
-        pending = Path(scratch) / ANNUAL_BUDGET_FILE
+        pending = Path(scratch) / budget_path.name
         _write_annual_budget(pending, {series: result}, {series: shares}, annual_budget_cad)
-        os.replace(pending, budget_path)
+        try:
+            # Publish a complete file only if the destination is still unused.
+            os.link(pending, budget_path)
+        except OSError as error:
+            # Some filesystems can replace a file atomically but cannot create hard links.
+            overwritten = isinstance(error, FileExistsError) or os.path.lexists(budget_path)
+            os.replace(pending, budget_path)
+    if overwritten:
+        print(f"Overwrote {budget_path}. Use --output-dir to keep separate budgets.",
+              file=sys.stderr)
     print(f"Split CAD {annual_budget_cad:,} across 12 months for {FORMAT_NAMES[series]}.")
     print(f"Open {budget_path}.")
     if details:
