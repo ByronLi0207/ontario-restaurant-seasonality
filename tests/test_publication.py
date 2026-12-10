@@ -114,9 +114,12 @@ def test_archive_checksum_mismatch_keeps_previous_generation(tmp_path, renderer,
 def test_concurrent_writers_publish_only_complete_generations(tmp_path, renderer, monkeypatch):
     replace = cli.os.replace
     waiting = Barrier(2, timeout=5)
+    waited = set()
 
     def synchronized_commit(source, destination):
-        if destination == tmp_path / "latest.json":
+        # Each writer waits once, so a retried replace does not wait for a partner that has left.
+        if destination == tmp_path / "latest.json" and source not in waited:
+            waited.add(source)
             generation = tmp_path / json.loads(source.read_text(encoding="utf-8"))["generation"]
             _check_generation(generation, "first")
             waiting.wait()

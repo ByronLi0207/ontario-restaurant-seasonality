@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from shutil import rmtree
 from tempfile import TemporaryDirectory
+from time import sleep
 from uuid import uuid4
 
 
@@ -24,6 +25,18 @@ def generation_from_latest(output_root):
 def release_directory(path):
     """Accept a release pointer root or an already resolved directory."""
     return generation_from_latest(path) if (path / "latest.json").exists() else path
+
+
+def _replace_pointer(pending, latest):
+    # Windows refuses a replace while another writer is replacing the same file.
+    for attempt in range(20):
+        try:
+            os.replace(pending, latest)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            sleep(0.05)
 
 
 @contextmanager
@@ -47,7 +60,7 @@ def stage_generation(output_root, expected_files):
         # Readers can continue using an earlier complete directory after a rerun.
         bundle.rename(generation)
         try:
-            os.replace(pending, latest)
+            _replace_pointer(pending, latest)
         except OSError:
             rmtree(generation, ignore_errors=True)
             raise
