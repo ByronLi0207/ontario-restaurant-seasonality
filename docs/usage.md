@@ -18,6 +18,8 @@ Use `--details` to see the benchmark source and retrieval date.
 
 Save a comma-delimited UTF-8 CSV with headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Total transactions by month and supply one row for each of the 12 months of a calendar year. Quote amounts that contain commas. The year's sales must be positive.
 
+The month column can also use ISO month-end dates such as `2025-01-31` or midnight timestamps such as `2025-01-31T00:00:00.000`. The same formats work in a separate opening schedule. Run the command from the checkout using the path to your CSV.
+
 Enter zero only when sales really were zero. Recover missing sales before running the command. For example, if February 2025 had no sales, the command prints this warning separately from the CSV.
 
 ```text
@@ -36,7 +38,7 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 2025-02,64918.20,6.0590,6.8745,-0.8155,58167,65995
 ```
 
-The share gap is store minus Ontario, in percentage points. Each of the two budget columns adds up to the annual target.
+The share gap is store minus Ontario, in percentage points. The tool computes the gap before rounding the displayed shares. Each of the two budget columns adds up to the annual target.
 
 Use `--month-column` and `--sales-column` to read different POS headers with the same CSV output columns.
 Use `--plan-year 2027` to add `budget_month`, `series`, `budget_gap_cad`, and `basis` to the CSV.

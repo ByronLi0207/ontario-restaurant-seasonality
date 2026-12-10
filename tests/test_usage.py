@@ -1,6 +1,8 @@
 import csv
+import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -48,3 +50,19 @@ def test_separate_schedule_example_matches_the_inline_plan():
     assert results[0].stdout == results[1].stdout
     assert results[0].stderr == results[1].stderr
     assert len(results[1].stdout.splitlines()) == 13
+
+
+def test_austin_case_runs_from_a_separate_directory(tmp_path):
+    case = (ROOT / "docs/case-austin-receipts.md").read_text(encoding="utf-8")
+    run = case.split("## Run the budget", 1)[1].split("```sh\n", 1)[1]
+    command = shlex.split(run.split(" > ", 1)[0].replace("\\\n", " "))
+    assert command[:4] == ["PYTHONPATH=../ontario-restaurant-seasonality", "python3", "-m", "data_report.pos_budget"]
+    shutil.copyfile(ROOT / "examples" / command[4], tmp_path / command[4])
+    result = subprocess.run(
+        [sys.executable, "-S", *command[2:]], cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, check=True,
+    )
+
+    expected = case.split("```csv\n", 1)[1].split("```", 1)[0]
+    assert result.stdout == expected
+    assert result.stderr == ""

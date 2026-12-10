@@ -14,7 +14,9 @@ from .budget import allocate_annual_budget, annual_budget_shares
 from .data import SERIES_LABELS, load_snapshot
 
 
-_REFERENCE_MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
+_REFERENCE_MONTH = re.compile(
+    r"([0-9]{4})-(0[1-9]|1[0-2])(?:-([0-9]{2})(?:T00:00:00(?:\.0+)?)?)?"
+)
 _AMOUNT = re.compile(r"\$?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.([0-9]{1,2}))?")
 _UNDECODED_BYTE = re.compile("[\udc80-\udcff]")
 
@@ -92,10 +94,14 @@ def _calendar_rows(records, header_line, header, month_column, month_field):
         month_cell = _cell(line, month_column, month_field)
         if not reference:
             raise ValueError(f"{month_cell}: missing month. Enter the month in YYYY-MM format.")
-        if not _REFERENCE_MONTH.fullmatch(reference) or reference[:4] == "0000":
-            raise ValueError(f"{month_cell}: expected a calendar month in YYYY-MM format, such as 2025-01.")
-        row_year, raw_month = reference.split("-")
+        period = _REFERENCE_MONTH.fullmatch(reference)
+        if period is None or period[1] == "0000":
+            raise ValueError(f"{month_cell}: use YYYY-MM or an ISO month-end date at midnight.")
+        row_year, raw_month, day = period.groups()
         month = int(raw_month)
+        if day is not None and int(day) != monthrange(int(row_year), month)[1]:
+            raise ValueError(f"{month_cell}: use the last day of the reporting month or YYYY-MM.")
+        reference = f"{row_year}-{raw_month}"
         if year is None:
             year = row_year
         if row_year != year:
@@ -323,7 +329,7 @@ def main(argv=None):
                             help="Ontario restaurant format."),
         parser.add_argument("--annual-budget-cad", action="append", type=int, required=True,
                             help="Target in whole CAD dollars."),
-        parser.add_argument("--month-column", action="append", help="POS header for months in YYYY-MM format."),
+        parser.add_argument("--month-column", action="append", help="POS header for YYYY-MM or ISO month-end dates."),
         parser.add_argument("--sales-column", action="append", help="POS header for net sales before tax in CAD."),
         parser.add_argument("--days-open-column", action="append",
                             help="POS header for actual days open (default: days_open)."),
