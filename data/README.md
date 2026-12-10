@@ -24,7 +24,7 @@ with their original digest and unknown publication symbols.
 The [December 1, 2026 source ZIP](archive/21100019-eng-2026-12-01.zip) is a
 byte-for-byte copy of the English table download used for this release. It
 contains the full national table and its metadata. See the
-[contributor instructions](../CONTRIBUTING.md#verify-the-release-extraction) to
+[contributor instructions](../docs/maintaining.md#verify-the-release-extraction) to
 verify its SHA-256 and reproduce the Ontario extract. The live archive URL
 serves the current table, which Statistics Canada may revise.
 

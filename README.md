@@ -1,32 +1,6 @@
-# Ontario Restaurant Sales Seasonality: A monthly budget benchmark
+# ontario-restaurant-seasonality
 
-<img src="docs/portfolio/cover.png" alt="Ontario restaurant sales lines from January to December, with the full-service February low labeled 82.8" width="540">
-
-<sub>Median monthly sales indices for Ontario restaurants from 2022 to 2025. An index of 100 represents the same year's average month.</sub>
-
-Restaurant owners and finance teams can use this benchmark to choose which months to stress-test and set monthly sales targets. February had the lowest median full-service monthly sales index, **82.8** on a scale where the same year's average month is **100**. In the illustrative **CAD $960,000** full-service annual budget, February receives **CAD $65,995**. See the [seasonal profile CSV](examples/seasonal-profile.csv) and the [annual budget CSV](examples/annual-budget.csv).
-
-## Installation and use
-
-Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.9–3.13 before rebuilding the examples from the bundled snapshot.
-
-```sh
-git clone https://github.com/ByronLi0207/ontario-restaurant-seasonality.git
-cd ontario-restaurant-seasonality
-uv run --locked python -m data_report --snapshot
-```
-
-Open the generated `pdf/summary.pdf` in the printed output directory or read the [published one-page brief](examples/summary.pdf).
-
-From the repository root, regenerate the cover with `uv run --locked python docs/portfolio/make_cover.py`.
-
-See the [benchmark method](#benchmark-overview), [validation checks](CONTRIBUTING.md), [data limitations](#data-and-limitations), and [citation details](CITATION.cff).
-
-## Benchmark overview
-
-Choose which months to stress-test in an Ontario restaurant budget using the median of each calendar month's within-year sales indices.
-
-Use the [editable budget worksheet](examples/annual-budget.xlsx) to compare monthly store sales with the provincial shares. The [one-page brief](examples/summary.pdf) follows a full-service February sales case into a dated cash schedule. Read the [full report in your browser](examples/report.md) or download the [report bundle](examples/report-bundle.zip) to keep both PDFs and their linked files together. Open the [chart descriptions and tables](examples/chart-data.md) directly on GitHub. The analysis uses unadjusted nominal sales from Statistics Canada for 2022 through 2025.
+How restaurant sales in Ontario move through the year, from four years of Statistics Canada's monthly survey, and a small tool that splits an annual sales budget across the months in the same pattern. It covers full-service restaurants and limited-service eating places, 2022 to 2025.
 
 <!-- BEGIN RELEASE PREVIEW -->
 
@@ -34,7 +8,36 @@ Use the [editable budget worksheet](examples/annual-budget.xlsx) to compare mont
 
 <!-- END RELEASE PREVIEW -->
 
-Each band shows the observed minimum and maximum across four years. Per-calendar-day indices count every calendar day, including days when stores may be closed. Use the provincial pattern to choose which months to test against your own sales and operating calendar.
+An index of 100 is the average month of the same year. The shaded range is the lowest and highest value over the four years.
+
+## Split your own annual budget
+
+Needs [uv](https://docs.astral.sh/uv/) and Python 3.9 to 3.13.
+
+```sh
+git clone https://github.com/ByronLi0207/ontario-restaurant-seasonality.git
+cd ontario-restaurant-seasonality
+uv run python -m data_report --snapshot --annual-budget-cad 960000
+```
+
+The command prints the folder it wrote to. `annual-budget.csv` in that folder has one row per month and format:
+
+```csv
+month,series,monthly_median_index,annual_budget_share,annual_budget_cad,allocated_cad
+01,full_service,84.102192,0.0698557131,960000,67061
+02,full_service,82.764751,0.0687448277,960000,65995
+03,full_service,96.810435,0.0804112450,960000,77195
+```
+
+The same split is in a spreadsheet, [examples/annual-budget.xlsx](examples/annual-budget.xlsx), where the annual figure can be typed into a cell.
+
+<!-- BEGIN RELEASE WORKED BUDGET -->
+
+For a standalone full-service February stress case, multiply the CAD $80,000 monthly baseline by the unrounded February index divided by 100. The index is about 82.764750709. The result is CAD $66,211.80 to the nearest cent and CAD $66,212 to the nearest dollar. In the default CAD $960,000 fixed annual plan, February receives CAD $65,995 because its share uses the sum of all 12 median indices as the denominator.
+
+<!-- END RELEASE WORKED BUDGET -->
+
+## What the data show
 
 <!-- BEGIN RELEASE FINDINGS -->
 
@@ -60,102 +63,33 @@ Both per-calendar-day lows and the limited-service daily high hold when any one 
 
 <!-- END RELEASE FINDINGS -->
 
-- [Monthly nominal sales and both indices (CSV)](examples/monthly-sales.csv)
-- [Chart data with monthly and daily medians and ranges (CSV)](examples/seasonal-profile.csv)
-- [Full report (PDF)](examples/ontario-restaurant-seasonality.pdf)
-- [Annual and leave-one-year-out rankings for both formats (CSV)](examples/seasonal-ranks.csv)
-- [Source metadata and hashes (JSON)](examples/provenance.json)
-- [Portfolio description](examples/portfolio.md)
+The full write-up is a seven-page report, [examples/ontario-restaurant-seasonality.pdf](examples/ontario-restaurant-seasonality.pdf), with a [one-page summary](examples/summary.pdf).
 
-## Installation and quick start
+## Other outputs
 
-Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Python 3.9 through 3.13. Rebuild the PDF, chart, CSV, and provenance outputs from the bundled snapshot with one command from the repository root:
-
-```sh
-uv run --locked python -m data_report --snapshot
-```
-
-Open the printed `output/runs/<id>/pdf/summary.pdf` path first. The run prints its generation directory, and `output/latest.json` also points to that directory. The first run installs the locked dependencies. Keep the HTML chart companion and budget CSV beside the PDFs when moving the generated files. To stage the browser report and ZIP, follow the [contributor refresh steps](CONTRIBUTING.md#refresh-the-release-data).
-
-## Allocate a fixed annual sales budget
-
-Open the [editable worksheet](examples/annual-budget.xlsx). Set the whole-dollar annual budget in B4 within the limit shown in G5, select a restaurant format in D4, and enter the POS record year in B6. Replace the synthetic monthly sales and days open in B9:C20. Review the budget and format messages in J4:J5 and the monthly input checks in J9:J20. The worksheet uses the selected year's month lengths, including leap-year February.
-
-With the synthetic inputs and full-service format selected, February accounts for 6.4% of annual store sales (CAD $62,100 of CAD $969,000). Ontario's benchmark assigns February 6.9%, for a store difference of -0.5 percentage points. Use that gap to choose February for a cash stress test with the store's own cost and card settlement dates.
-
-![Synthetic full-service worksheet with editable sample inputs, February's 6.4% store share and 6.9% Ontario share highlighted, and a CAD 960,000 allocation with zero unallocated.](examples/annual-budget-preview.png)
-
-The worksheet normalizes rounded published shares. The CLI allocates from exact fractions. Rounding can move a dollar between months, as in the CAD $893,540 full-service and CAD $2,399,251 limited-service cases. The 12 allocations in each calculation still sum to the selected annual budget.
-
-The [annual budget CSV](examples/annual-budget.csv) is a static export that allocates CAD $960,000 across 12 months for each restaurant format. It displays rounded shares. The command uses exact shares, assigns leftover whole dollars by largest fractional remainder, and breaks exact ties by calendar order. The 12 dollar amounts sum to the chosen annual total for each format.
-
-<!-- BEGIN RELEASE WORKED BUDGET -->
-
-For a standalone full-service February stress case, multiply the CAD $80,000 monthly baseline by the unrounded February index divided by 100. The index is about 82.764750709. The result is CAD $66,211.80 to the nearest cent and CAD $66,212 to the nearest dollar. In the default CAD $960,000 fixed annual plan, February receives CAD $65,995 because its share uses the sum of all 12 median indices as the denominator.
-
-<!-- END RELEASE WORKED BUDGET -->
-
-To regenerate the CSV allocations, set a whole-dollar annual amount in the command below. Both PDFs use the illustrative CAD $80,000 monthly baseline.
-
-```sh
-uv run --locked python -m data_report --snapshot --annual-budget-cad 780000
-```
-
-## Refresh from Statistics Canada
-
-Run the same command without `--snapshot` to download the current public table and rebuild the report for the same 2022 through 2025 window:
-
-```sh
-uv run --locked python -m data_report
-```
-
-The live download requires internet access. Both modes run without a Statistics Canada account, API key, or GPU.
-
-To retain the exact ZIP consumed by the same live build, add `--save-source-zip`:
-
-```sh
-uv run --locked python -m data_report --save-source-zip
-```
-
-The generation contains `source-archive.zip`, whose SHA-256 is recorded in `provenance.json`.
-
-## Generated files
-
-Each successful build writes a complete generation under `output/runs/<id>/` and prints its location. Open `output/latest.json` and resolve the `generation` path relative to `output/` to find the latest complete set. The pointer updates after all files are ready. Earlier generations remain available for comparison.
-
-| File within a generation | Contents |
+| File | Contents |
 | --- | --- |
-| `pdf/ontario-restaurant-seasonality.pdf` | Full report with section bookmarks |
-| `pdf/summary.pdf` | One-page brief for a general audience |
-| `pdf/chart-data.html` | Linked text and tables for the three PDF charts |
-| `pdf/annual-budget.csv` | Copy of the annual budget for the full report's link |
-| `seasonal-profile.png` | Monthly comparison chart |
-| `normalized-sales.csv` | Exact normalized input used for the build |
-| `monthly-sales.csv` | Nominal sales estimates, both indices, quality grade, and publication symbol |
-| `seasonal-profile.csv` | Seasonal medians, observed ranges, and normalized annual budget shares |
-| `seasonal-ranks.csv` | Lowest and highest months for each year and each omitted-year comparison |
-| `annual-budget.csv` | Monthly shares and whole-dollar allocations for each format |
-| `provenance.json` | Input source, retrieval date, separate quality and publication symbol counts, and SHA-256 hashes |
-| `source-archive.zip` | Exact upstream bytes, included with `--save-source-zip` on a live build |
+| `seasonal-profile.csv` | median index and range for each month and format |
+| `seasonal-ranks.csv` | lowest and highest months, with each year left out in turn |
+| `monthly-sales.csv` | the sales figures used |
+| `pdf/` | the report, the summary and the chart data |
 
-Use `--output-dir PATH` to send the generated files to another directory.
+Without `--snapshot` the command downloads the current table from Statistics Canada instead of using the copy in `data/`.
 
-In the CSVs, `receipts_cad_thousands` is the nominal sales measure named `Receipts` in the source table. Publication symbols are `p` for preliminary and `r` for revised. A blank means the source row carried neither symbol. A monthly export from a legacy snapshot uses `unknown` for an unrecorded symbol. In the ranks CSV, `year` identifies the year used in a `single_year` result or the year excluded in an `omit_year` result. Multiple tied months are separated by `|`.
+## Data and limits
 
-## Data and limitations
+- The source is the unadjusted Ontario series in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These are province-wide totals in current dollars, so they include price changes, the number of trading days and changes in the number of outlets.
+- Each median is taken over four values. The pattern describes these four years. It is not a forecast.
+- One restaurant can differ a great deal from the provincial total. Use your own sales history where you have it.
 
-The analysis uses the unadjusted Ontario series for full-service restaurants and limited-service eating places in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These are provincial nominal sales totals in current Canadian dollars. They combine effects such as price changes, trading days, and changes in the mix or number of outlets. The four-year ranges describe observed outcomes. Calibrating future forecast coverage requires a separate forecast and validation. Within-year scaling preserves the timing of shocks such as the January 2022 drop. Use local sales, collections, and cost records to set operating targets.
+Adapted from Statistics Canada, Monthly survey of food services and drinking places, Table 21-10-0019-01, January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product. The data are under the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence); see [data/README.md](data/README.md).
 
-The report includes the method and interpretation notes. Statistics Canada may revise published values over time. Use snapshot mode to reproduce the release data vintage and the [archived source ZIP](data/archive/21100019-eng-2026-12-01.zip) to audit its extraction. The code is MIT-licensed. Source data are governed by the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence). See the [data notes](data/README.md) for provenance and redistribution terms.
+## Tests
 
-Adapted from Statistics Canada, Monthly survey of food services and drinking places, Table 21-10-0019-01, January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product.
+```sh
+uv run --locked pytest -q
+```
 
-## Tests and citation
+Steps for refreshing the data snapshot are in [docs/maintaining.md](docs/maintaining.md). The code is under the MIT license.
 
-Run the test suite with `uv run --locked pytest -q`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the CI matrix and snapshot refresh steps.
-
-Cite the project using [CITATION.cff](CITATION.cff). Cite Statistics Canada separately when using its data.
-
-## Development note
-
-This project was developed with AI coding assistants under the author's direction; the author reviewed the code, tests and documentation.
+Developed with AI coding assistants under the author's direction.
