@@ -20,7 +20,6 @@ def _check_generation(generation, marker):
     files = {path.relative_to(generation) for path in generation.rglob("*") if path.is_file()}
     assert files == set(cli.REPORT_FILES)
     assert (generation / "pdf/summary.pdf").read_text(encoding="utf-8") == marker
-    assert (generation / "pdf/annual-budget.csv").read_bytes() == (generation / "annual-budget.csv").read_bytes()
     assert 'id="figure-3"' in (generation / "pdf/chart-data.html").read_text(encoding="utf-8")
 
 
@@ -90,7 +89,7 @@ def test_pointer_write_failure_keeps_previous_generation(tmp_path, renderer, mon
 
     renderer.marker = "second"
     monkeypatch.setattr(cli.os, "replace", fail_commit)
-    assert cli.main(["--snapshot", "--output-dir", str(tmp_path)]) == 1
+    assert cli.main(["--report", "--snapshot", "--output-dir", str(tmp_path)]) == 1
     assert "simulated pointer write failure" in capsys.readouterr().err
     assert _latest(tmp_path) == first
     _check_generation(first, "first")
@@ -104,7 +103,7 @@ def test_archive_checksum_mismatch_keeps_previous_generation(tmp_path, renderer,
     dataset = cli.load_snapshot(cli.SNAPSHOT_DIRECTORY)
     monkeypatch.setattr(cli, "load_live_with_archive", lambda: (dataset, b"different archive"))
 
-    assert cli.main(["--save-source-zip", "--output-dir", str(tmp_path)]) == 1
+    assert cli.main(["--report", "--save-source-zip", "--output-dir", str(tmp_path)]) == 1
     assert "Source archive checksum" in capsys.readouterr().err
     assert _latest(tmp_path) == first
     _check_generation(first, "first")

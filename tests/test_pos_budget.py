@@ -73,9 +73,6 @@ def test_example_pos_budget_agrees_with_independent_calculation(tmp_path, series
     result = _run_budget(tmp_path, EXAMPLE, series)
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""
-    if series == "full_service":
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        assert f"```csv\n{result.stdout}```" in readme
     output = list(csv.DictReader(result.stdout.splitlines()))
 
     with EXAMPLE.open(encoding="utf-8-sig", newline="") as stream:
@@ -126,6 +123,26 @@ def test_pos_budget_reads_export_with_bom_crlf_grouping_and_reordered_headers(
     assert rows[0]["net_sales_cad"] == "1200.50"
     assert rows[1]["source_month"] == "2025-02"
     assert rows[1]["store_budget_cad"] == "0"
+
+
+def test_pos_budget_warns_about_zero_sales_months_without_changing_csv(tmp_path):
+    source = tmp_path / "closed-months.csv"
+    source.write_text("month,net_sales_cad\n" + "".join(
+        f"2025-{month:02d},{0 if month in (2, 11) else 100}\n" for month in range(1, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source)
+    assert result.returncode == 0, result.stderr
+    assert "2025-02, 2025-11" in result.stderr
+    assert "CAD 0" in result.stderr
+    assert "Ontario budget" in result.stderr
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert len(rows) == 12
+    assert [row["source_month"] for row in rows if row["store_budget_cad"] == "0"] == [
+        "2025-02", "2025-11",
+    ]
+    for column in ("store_budget_cad", "ontario_budget_cad"):
+        assert sum(int(row[column]) for row in rows) == BUDGET
 
 
 @pytest.mark.parametrize(("source_text", "details"), [

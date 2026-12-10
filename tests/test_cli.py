@@ -9,8 +9,6 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 from pypdf import PdfReader
 
-from scripts import readme_headlines
-
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -51,18 +49,19 @@ def _extrema(rows, series, column):
 
 def test_snapshot_command_builds_reader_deliverables(tmp_path):
     result = subprocess.run(
-        [sys.executable, "-m", "data_report", "--snapshot", "--output-dir", str(tmp_path)],
+        [sys.executable, "-m", "data_report", "--report", "--snapshot", "--output-dir", str(tmp_path)],
         cwd=ROOT,
         capture_output=True,
         text=True,
         timeout=90,
     )
     assert result.returncode == 0, result.stderr
-    assert "Processed 96 observations (release snapshot)." in result.stdout
+    assert str(tmp_path / "latest.json") in result.stdout
     pointer = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
     relative_path = Path(pointer["generation"])
     assert relative_path.parts[0] == "runs" and len(relative_path.parts) == 2
     generation = tmp_path / relative_path
+    assert str(generation) not in result.stdout
     assert not (generation / "source-archive.zip").exists()
 
     for name, page_count in ((REPORT, 7), (SUMMARY, 1)):
@@ -87,10 +86,6 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
     for number in (1, 2, 3):
         assert f"chart-data.html#figure-{number}" in report_links
         assert f'id="figure-{number}"' in chart_html
-    assert "annual-budget.csv" in report_links
-    assert (generation / "pdf/annual-budget.csv").read_bytes() == (
-        generation / "annual-budget.csv"
-    ).read_bytes()
     for page_index in (1, 2, 3):
         rebuilt_chart = rebuilt_report.pages[page_index].images[0].image
         published_chart = published_report.pages[page_index].images[0].image
@@ -149,15 +144,8 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
         for row in rankings
         if row["basis"] == "daily" and row["comparison"] == "omit_year"
     )
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for block in readme_headlines.render_release_blocks(generation).values():
-        assert block in readme
-
     budget = _read_csv(generation / "annual-budget.csv")
     assert budget == _read_csv(EXAMPLES / "annual-budget.csv")
-    budget_lines = (generation / "annual-budget.csv").read_text(encoding="utf-8").splitlines()
-    budget_example = "\n".join(budget_lines[:4])
-    assert f"```csv\n{budget_example}\n```" in readme
     shares = {(row["month"], row["series"]): row["annual_budget_share"] for row in profile}
     for series in ("full_service", "limited_service"):
         rows = [row for row in budget if row["series"] == series]
@@ -170,34 +158,8 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
         assert abs(reported_share - 1) < Decimal("0.000000001")
 
 
-def test_readme_uses_exact_inputs_and_preserves_ties(tmp_path):
-    from data_report.analysis import PERIODS, SERIES
-
-    generation = tmp_path / "runs" / "release"
-    generation.mkdir(parents=True)
-    (tmp_path / "latest.json").write_text(
-        '{"generation": "runs/release"}', encoding="utf-8"
-    )
-    (generation / "provenance.json").write_text(
-        '{"retrieved_on": "2026-12-01"}', encoding="utf-8"
-    )
-    with (generation / "monthly-sales.csv").open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(("series", "reference_month", "receipts_cad_thousands"))
-        for series in SERIES:
-            writer.writerows((series, f"{year}-{month:02d}", 1000) for year, month in PERIODS)
-
-    blocks = readme_headlines.render_release_blocks(tmp_path)
-
-    assert "December (100.0)" in blocks["findings"]
-    assert "All months tie for full service." in blocks["preview"]
-    assert "All months tie for limited service." in blocks["preview"]
-    assert "CAD $80,000 to the nearest dollar" in blocks["worked_budget"]
-    assert "February receives CAD $80,000" in blocks["worked_budget"]
-
-
 def test_chart_companion_matches_the_public_csvs():
-    from scripts.chart_data import render_chart_data
+    from data_report.chart_data import render_chart_data
 
     assert render_chart_data(EXAMPLES) == (EXAMPLES / "chart-data.md").read_text(encoding="utf-8")
 

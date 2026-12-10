@@ -1,4 +1,4 @@
-"""Build the report, one-page summary, figure, and auditable CSV outputs."""
+"""Split an annual sales target into 12 months using Ontario restaurant sales."""
 
 import argparse
 import csv
@@ -7,7 +7,7 @@ import os
 import sys
 from hashlib import sha256
 from pathlib import Path
-from shutil import copyfile
+from tempfile import TemporaryDirectory
 from threading import Lock
 
 from .analysis import MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema
@@ -19,18 +19,22 @@ from .publication import stage_generation
 
 SNAPSHOT_DIRECTORY = Path(__file__).resolve().parents[1] / "data"
 SOURCE_ARCHIVE_FILE = Path("source-archive.zip")
+ANNUAL_BUDGET_FILE = Path("annual-budget.csv")
+FORMAT_NAMES = {
+    "full_service": "full-service restaurants",
+    "limited_service": "limited-service eating places",
+}
 _RENDER_LOCK = Lock()
 REPORT_FILES = (
     Path("pdf/ontario-restaurant-seasonality.pdf"),
     Path("pdf/summary.pdf"),
     Path("pdf/chart-data.html"),
-    Path("pdf/annual-budget.csv"),
     Path("seasonal-profile.png"),
     Path("normalized-sales.csv"),
     Path("monthly-sales.csv"),
     Path("seasonal-profile.csv"),
     Path("seasonal-ranks.csv"),
-    Path("annual-budget.csv"),
+    ANNUAL_BUDGET_FILE,
     Path("provenance.json"),
 )
 
@@ -82,13 +86,30 @@ def _write_annual_budget(path, results, shares_by_series, annual_budget_cad):
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("month", "series", "monthly_median_index", "annual_budget_share",
                          "annual_budget_cad", "allocated_cad"))
-        for series in SERIES:
+        for series, result in results.items():
             shares = shares_by_series[series]
             allocation = allocate_annual_budget(shares, annual_budget_cad)
             for month in MONTHS:
                 writer.writerow((f"{month:02d}", series,
-                                 _index_text(results[series].monthly_profile[month].median),
+                                 _index_text(result.monthly_profile[month].median),
                                  _share_text(shares[month]), annual_budget_cad, allocation[month]))
+
+
+def _build_budget(output_dir, series, annual_budget_cad, *, details=False):
+    dataset = load_snapshot(SNAPSHOT_DIRECTORY)
+    result = analyze(dataset.sales)[series]
+    shares = annual_budget_shares(result.monthly_profile)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    budget_path = output_dir / ANNUAL_BUDGET_FILE
+    with TemporaryDirectory(prefix=".budget-", dir=output_dir) as scratch:
+        pending = Path(scratch) / ANNUAL_BUDGET_FILE
+        _write_annual_budget(pending, {series: result}, {series: shares}, annual_budget_cad)
+        os.replace(pending, budget_path)
+    print(f"Split CAD {annual_budget_cad:,} across 12 months for {FORMAT_NAMES[series]}.")
+    print(f"Open {budget_path}.")
+    if details:
+        print(f"Statistics Canada data for {YEARS[0]} to {YEARS[-1]}, "
+              f"retrieved {dataset.provenance['retrieved_on']}.")
 
 
 def _write_ranks(path, results):
@@ -134,7 +155,10 @@ def _render(bundle, cache, results, provenance):
                 del os.environ["MPLCONFIGDIR"]
 
 
-def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD, *, save_source_zip=False):
+def _build(
+    output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD, *,
+    save_source_zip=False, details=False,
+):
     archive = None
     if snapshot:
         dataset = load_snapshot(SNAPSHOT_DIRECTORY)
@@ -154,48 +178,70 @@ def _build(output_dir, snapshot, annual_budget_cad=DEFAULT_ANNUAL_BUDGET_CAD, *,
         _write_monthly(bundle / "monthly-sales.csv", results, dataset)
         _write_profile(bundle / "seasonal-profile.csv", results, shares)
         _write_ranks(bundle / "seasonal-ranks.csv", results)
-        _write_annual_budget(bundle / "annual-budget.csv", results, shares, annual_budget_cad)
+        _write_annual_budget(bundle / ANNUAL_BUDGET_FILE, results, shares, annual_budget_cad)
         (bundle / "provenance.json").write_text(
             json.dumps(dataset.provenance, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         (bundle / "pdf/chart-data.html").write_bytes(render_chart_html(bundle).encode("utf-8"))
-        copyfile(bundle / "annual-budget.csv", bundle / "pdf/annual-budget.csv")
         if archive is not None:
             (bundle / SOURCE_ARCHIVE_FILE).write_bytes(archive)
-    print(f"Processed {dataset.provenance['observations']} observations ({dataset.provenance['source']}).")
-    print(f"  {output_dir / 'latest.json'}")
-    for relative_path in expected_files:
-        print(f"  {generation / relative_path}")
+    print(f"Built the Ontario sales report for {YEARS[0]} to {YEARS[-1]}.")
+    print(f"Open {output_dir / 'latest.json'} to find the report files.")
+    if details:
+        provenance = dataset.provenance
+        print(f"Processed {provenance['observations']} observations ({provenance['source']}).")
+        for relative_path in expected_files:
+            print(f"  {generation / relative_path}")
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m data_report", description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--series", choices=SERIES,
+        help="Restaurant format for the budget CSV. Uses the included data.",
+    )
+    mode.add_argument(
+        "--report", action="store_true",
+        help="Build the full report for both formats. Downloads data unless you use --snapshot.",
+    )
     parser.add_argument(
         "--snapshot", action="store_true",
-        help="Use the included release snapshot instead of requesting the live table.",
+        help="Use the included data. This is the default for the budget CSV.",
     )
     parser.add_argument(
         "--save-source-zip", action="store_true",
-        help="Save the exact source-archive.zip used for a live build.",
+        help="Save the downloaded Statistics Canada archive. Requires --report without --snapshot.",
     )
     parser.add_argument(
         "--output-dir", type=Path, default=Path("output"),
-        help="Write versioned reports and latest.json under this directory (default: output).",
+        help="Save the budget CSV or report files here (default: output).",
     )
     parser.add_argument(
         "--annual-budget-cad", type=int, default=DEFAULT_ANNUAL_BUDGET_CAD,
-        help="Annual sales budget in whole CAD dollars per format (default: %(default)s).",
+        help="Annual sales target in whole CAD dollars per format (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--details", action="store_true",
+        help="Show data source details and the individual report paths.",
     )
     args = parser.parse_args(argv)
     if args.annual_budget_cad < 0:
         parser.error("--annual-budget-cad must be nonnegative")
+    if args.save_source_zip and not args.report:
+        parser.error("--save-source-zip requires --report")
     if args.snapshot and args.save_source_zip:
         parser.error("--save-source-zip requires a live run")
     try:
-        _build(args.output_dir, args.snapshot, args.annual_budget_cad, save_source_zip=args.save_source_zip)
+        if args.report:
+            _build(args.output_dir, args.snapshot, args.annual_budget_cad,
+                   save_source_zip=args.save_source_zip, details=args.details)
+        else:
+            _build_budget(args.output_dir, args.series, args.annual_budget_cad, details=args.details)
     except (OSError, ValueError) as error:
-        print(f"Report build failed: {error}", file=sys.stderr)
+        task = "build the report" if args.report else "write the budget CSV"
+        print(f"Could not {task}. {error}", file=sys.stderr)
         return 1
     return 0
 

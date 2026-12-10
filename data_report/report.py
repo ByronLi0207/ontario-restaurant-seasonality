@@ -1,7 +1,6 @@
 """Render the report, plain-language brief and seasonal profile preview."""
 
 from datetime import date
-from fractions import Fraction
 from io import BytesIO
 from pathlib import Path
 from typing import Mapping
@@ -16,7 +15,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas
-from reportlab.platypus import KeepInFrame, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import KeepInFrame, Paragraph, Spacer
 
 from .analysis import MONTHS, SERIES, YEARS, SeriesAnalysis, leave_one_year_out, month_extrema
 from .report_facts import (
@@ -27,7 +26,6 @@ from .report_facts import (
     monthly_index_lead,
     nominal_sales_leaders,
     profile_extrema,
-    scenario_sales,
     stress_cases,
 )
 
@@ -481,10 +479,10 @@ def _playbook(page, results):
         for case in stress_cases(results["full_service"].monthly_profile)
     ]
     page.box(MARGIN, top, CONTENT, 81)
-    page.text(f"Full-service example with a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} baseline month", top + 14,
+    page.text(f"Worked example using a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} monthly baseline", top + 14,
               x=MARGIN + 16, width=CONTENT - 32, size=14, bold=True)
-    page.text("Divide the last 12 months of store sales by 12 for a baseline. For individual month "
-              "stress tests, multiply that baseline by the provincial index divided by 100.",
+    page.text("For this full-service example, multiply the baseline by the unrounded provincial "
+              "index divided by 100. Use your own monthly average to run the same check.",
               top + 39, x=MARGIN + 16, width=CONTENT - 32, size=10.5)
     top = page.table(("Month", "Median index (rounded)", "Median case", "Observed-index cases"),
                      rows, (101, 102, 109, 192), top + 99)
@@ -494,8 +492,7 @@ def _playbook(page, results):
     steps = (
         ("Allocate a fixed annual budget", "To make the monthly amounts add up to a fixed total, "
          "divide each month's median index by the sum of all 12 monthly median indices. "
-         f'Multiply that share by the annual budget. <link href="annual-budget.csv" '
-         f'color="{BLUE}"><u>Open the annual budget CSV for both formats</u></link>.'),
+         "Multiply that share by the annual budget. The companion annual-budget.csv covers both formats."),
         ("1. Check local fit", "Compare the benchmark with your own monthly point-of-sale totals "
          "and opening calendar for at least one complete year. Flag months that behave "
          "differently in your catchment or service model."),
@@ -548,10 +545,7 @@ def _methods(page, provenance):
     publication = ("Publication symbols unknown for this input." if symbols is None else
                    f"Publication symbols. Preliminary: {symbols.get('p', 0)}. "
                    f"Revised: {symbols.get('r', 0)}.")
-    top = page.text(publication, top, size=10, colour=MUTED) + 10
-    page.text("If the annual total is CAD $960,000, the monthly "
-              "baseline is CAD $80,000. A month with CAD $88,000 scores 110.",
-              top, size=10, colour=MUTED)
+    page.text(publication, top, size=10, colour=MUTED)
     page.footer(6, 7)
 
 
@@ -614,88 +608,12 @@ def _limitations(page, results, provenance):
     page.footer(7, 7)
 
 
-def _brief_note(title, body, *, space_after=10):
+def _brief_note(title, body):
     return [
         _paragraph(title, size=13.5, leading=17, bold=True),
         Spacer(1, 2),
         _paragraph(body, size=11, leading=14),
-        Spacer(1, space_after),
-    ]
-
-
-def _cash_amount(amount):
-    return f"{'-' if amount < 0 else ''}${abs(amount):,}"
-
-
-def _cash_schedule(february):
-    median_sales = scenario_sales(february.median)
-    downside_sales = scenario_sales(february.minimum)
-    cash_share = Fraction(1, 5)
-    card_fee = Fraction(1, 50)
-    sales_cases = (median_sales, downside_sales)
-    february_cash = [round(sales * cash_share) for sales in sales_cases]
-    february_card = [round(sales * (1 - cash_share) * (1 - card_fee)) for sales in sales_cases]
-    january_card_sales = 32_000
-    january_settlement = round(january_card_sales * (1 - card_fee))
-    opening_cash = 12_000
-    movements = (
-        ("Feb 2", "January card settlement (net)", january_settlement, january_settlement),
-        ("Feb 15", "Payroll", -25_000, -25_000),
-        ("Feb 22", "Supplier payment", -15_000, -15_000),
-        ("Feb 28", "February cash collections", *february_cash),
-        ("Mar 1", "Rent", -16_000, -16_000),
-        ("Mar 2", "February card settlement (net)", *february_card),
-    )
-    rows = [
-        ("Date", "Cash movement", "Median change", "Median balance", "Low change", "Low balance"),
-        ("Feb 1", "Opening cash", "", _cash_amount(opening_cash), "", _cash_amount(opening_cash)),
-    ]
-    median_balance = downside_balance = opening_cash
-    downside_balances = [(downside_balance, "Feb 1")]
-    for day, label, median_change, downside_change in movements:
-        median_balance += median_change
-        downside_balance += downside_change
-        downside_balances.append((downside_balance, day))
-        rows.append((day, label,
-                     ("+" if median_change > 0 else "") + _cash_amount(median_change),
-                     _cash_amount(median_balance),
-                     ("+" if downside_change > 0 else "") + _cash_amount(downside_change),
-                     _cash_amount(downside_balance)))
-    low_balance, low_date = min(downside_balances, key=lambda entry: entry[0])
-    body = (
-        f"Apply the unrounded February indices to a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} "
-        f"baseline for CAD ${median_sales:,} in nominal sales at the median and "
-        f"CAD ${downside_sales:,} at the observed low. Assume 20% cash and 80% card "
-        "with a 2% card fee and settlement on day 2 of the next month."
-    )
-    table = Table(
-        rows,
-        colWidths=(48, 162, 71, 76, 70, 77),
-        style=TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(INK)),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(WHITE)),
-            ("TEXTCOLOR", (0, 1), (-1, -1), colors.HexColor(INK)),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
-            ("TOPPADDING", (0, 0), (-1, -1), 2),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-            ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor(PANEL), colors.white]),
-        ]),
-    )
-    return [
-        *_brief_note("Worked full-service scenario", body, space_after=5),
-        _paragraph(
-            f"The schedule uses CAD ${january_card_sales:,} in gross January card sales "
-            "and totals February cash collections at month-end. All entries are in CAD.",
-            size=10, leading=12.5, colour=MUTED,
-        ),
-        Spacer(1, 5),
-        table,
-        Spacer(1, 4),
-        _paragraph(f"The lowest downside balance is {_cash_amount(low_balance)} on {low_date}.",
-                   size=10, leading=12.5, bold=True),
-        Spacer(1, 8),
+        Spacer(1, 10),
     ]
 
 
@@ -740,7 +658,6 @@ def _brief_body(results, provenance):
         "Why count the days?",
         f"{daily_comparison} Use your own transactions per day open for staffing.",
     ))
-    content.extend(_cash_schedule(results["full_service"].monthly_profile[2]))
     content.extend([
         _paragraph(
             "Provincial nominal sales include price changes and cover four past years. "

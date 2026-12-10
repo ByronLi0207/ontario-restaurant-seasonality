@@ -48,7 +48,15 @@ def test_allocation_requires_normalized_nonnegative_exact_shares():
         allocate_annual_budget({1: Fraction(1)}, -1)
 
 
-def test_custom_budget_is_published_with_profile_weights(tmp_path, monkeypatch):
+def test_custom_budget_csv_matches_report_allocations(tmp_path, monkeypatch, capsys):
+    target = "1001"
+    for series in ("full_service", "limited_service"):
+        budget_output = tmp_path / series
+        assert cli.main(["--series", series, "--output-dir", str(budget_output),
+                         "--annual-budget-cad", target]) == 0
+        assert {path.name for path in budget_output.iterdir()} == {"annual-budget.csv"}
+        assert str(budget_output / "annual-budget.csv") in capsys.readouterr().out
+
     def mock_render(bundle, cache, results, provenance):
         (bundle / "pdf").mkdir(parents=True)
         for name in ("pdf/ontario-restaurant-seasonality.pdf", "pdf/summary.pdf",
@@ -56,8 +64,8 @@ def test_custom_budget_is_published_with_profile_weights(tmp_path, monkeypatch):
             (bundle / name).write_bytes(b"fixture")
 
     monkeypatch.setattr(cli, "_render", mock_render)
-    assert cli.main(["--snapshot", "--output-dir", str(tmp_path),
-                     "--annual-budget-cad", "1001"]) == 0
+    assert cli.main(["--report", "--snapshot", "--output-dir", str(tmp_path),
+                     "--annual-budget-cad", target]) == 0
 
     pointer = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
     generation = tmp_path / pointer["generation"]
@@ -69,8 +77,9 @@ def test_custom_budget_is_published_with_profile_weights(tmp_path, monkeypatch):
     assert len(rows) == 24
     for series in ("full_service", "limited_service"):
         series_rows = [row for row in rows if row["series"] == series]
+        assert series_rows == _csv_rows(tmp_path / series / "annual-budget.csv")
         assert [row["month"] for row in series_rows] == [f"{month:02d}" for month in range(1, 13)]
-        assert all(row["annual_budget_cad"] == "1001" for row in series_rows)
-        assert sum(int(row["allocated_cad"]) for row in series_rows) == 1001
+        assert all(row["annual_budget_cad"] == target for row in series_rows)
+        assert sum(int(row["allocated_cad"]) for row in series_rows) == int(target)
         assert all(row["annual_budget_share"] == shares[row["month"], series]
                    for row in series_rows)

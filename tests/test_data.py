@@ -99,7 +99,7 @@ def test_incomplete_download_exits_cleanly(monkeypatch, tmp_path, capsys):
             raise IncompleteRead(b"short", 95)
 
     monkeypatch.setattr(data, "urlopen", lambda request, timeout: Response())
-    assert main(["--output-dir", str(tmp_path)]) == 1
+    assert main(["--report", "--output-dir", str(tmp_path)]) == 1
     assert "--snapshot" in capsys.readouterr().err
     assert not (tmp_path / "latest.json").exists()
 
@@ -115,7 +115,7 @@ def test_damaged_deflate_stream_exits_with_snapshot_guidance(monkeypatch, tmp_pa
     damaged[30 + len(name)] = 0x07
     monkeypatch.setattr(data, "download_archive", lambda: bytes(damaged))
 
-    assert main(["--output-dir", str(tmp_path)]) == 1
+    assert main(["--report", "--output-dir", str(tmp_path)]) == 1
     assert "Retry or use --snapshot" in capsys.readouterr().err
     assert not (tmp_path / "latest.json").exists()
 
@@ -276,9 +276,11 @@ def test_live_command_processes_downloaded_zip(rows, tmp_path, save_source_zip):
         "data.download_archive = fake_download\n"
         "runpy.run_module('data_report', run_name='__main__')\n"
     )
-    command = [sys.executable, "-c", fixture_command, str(source), "--output-dir", str(output)]
+    command = [
+        sys.executable, "-c", fixture_command, str(source), "--report", "--output-dir", str(output),
+    ]
     if save_source_zip:
-        command.append("--save-source-zip")
+        command.extend(("--save-source-zip", "--details"))
     process = subprocess.run(
         command,
         cwd=Path(__file__).resolve().parents[1],
@@ -287,7 +289,7 @@ def test_live_command_processes_downloaded_zip(rows, tmp_path, save_source_zip):
         timeout=90,
     )
     assert process.returncode == 0, process.stderr
-    assert "Processed 96 observations (live download)." in process.stdout
+    assert str(output / "latest.json") in process.stdout
 
     pointer = json.loads((output / "latest.json").read_text(encoding="utf-8"))
     generation = output / pointer["generation"]
@@ -298,6 +300,7 @@ def test_live_command_processes_downloaded_zip(rows, tmp_path, save_source_zip):
     if save_source_zip:
         assert retained.read_bytes() == archive
         assert sha256(retained.read_bytes()).hexdigest() == provenance["source_zip_sha256"]
+        assert str(retained) in process.stdout
     else:
         assert not retained.exists()
     assert provenance["quality_counts"] == {"B": 96}
@@ -316,7 +319,7 @@ def test_live_command_processes_downloaded_zip(rows, tmp_path, save_source_zip):
 def test_snapshot_rejects_source_zip_option(tmp_path, capsys):
     output = tmp_path / "report"
     with pytest.raises(SystemExit) as error:
-        main(["--snapshot", "--save-source-zip", "--output-dir", str(output)])
+        main(["--report", "--snapshot", "--save-source-zip", "--output-dir", str(output)])
     assert error.value.code == 2
     assert "--save-source-zip requires a live run" in capsys.readouterr().err
     assert not output.exists()

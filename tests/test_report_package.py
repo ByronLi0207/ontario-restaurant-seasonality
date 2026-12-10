@@ -32,7 +32,7 @@ def generation(tmp_path):
     target = tmp_path / "runs" / "chosen"
     pdf_dir = target / "pdf"
     pdf_dir.mkdir(parents=True)
-    for name in (REPORT, "summary.pdf", "chart-data.html", "annual-budget.csv"):
+    for name in (REPORT, "summary.pdf", "chart-data.html"):
         copyfile(EXAMPLES / name, pdf_dir / name)
     for name in ("seasonal-profile.png", "monthly-sales.csv", "seasonal-profile.csv",
                  "seasonal-ranks.csv", "annual-budget.csv", "provenance.json"):
@@ -67,7 +67,7 @@ def test_package_keeps_pdf_links_resolvable_and_is_deterministic(generation, tmp
         assert archive.read("normalized-sales.csv") == (generation / "normalized-sales.csv").read_bytes()
         assert archive.read(REPORT) == (generation / "pdf" / REPORT).read_bytes()
         links = _relative_pdf_links(archive.read(REPORT)) | _relative_pdf_links(archive.read("summary.pdf"))
-        assert links == {"annual-budget.csv", *(f"chart-data.html#figure-{n}" for n in (1, 2, 3))}
+        assert links == {f"chart-data.html#figure-{n}" for n in (1, 2, 3)}
         for uri in links:
             name, _, anchor = uri.partition("#")
             member = archive.read(name)
@@ -113,7 +113,6 @@ def test_package_requires_an_explicit_staging_directory(tmp_path, capsys):
 def test_published_report_and_bundle_match_the_published_examples():
     report = render_report_markdown(EXAMPLES)
     assert report == (EXAMPLES / "report.md").read_text(encoding="utf-8")
-    assert report.count("\n## ") == 7
     provenance = json.loads((EXAMPLES / "provenance.json").read_text(encoding="utf-8"))
     assert f'Data retrieved {provenance["retrieved_on"]} (UTC).' in report
     assert "Median case (CAD)" in report

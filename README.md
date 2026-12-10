@@ -1,113 +1,76 @@
 # ontario-restaurant-seasonality
 
-How restaurant sales in Ontario move through the year, from four years of Statistics Canada's monthly survey, and a small tool that splits an annual sales budget across the months in the same pattern. It covers full-service restaurants and limited-service eating places, 2022 to 2025.
+Ontario restaurant owners and analysts can use this project to split a yearly sales target into monthly budgets and see how their store's sales pattern compares with the province's. It covers full-service restaurants and limited-service eating places.
 
-<!-- BEGIN RELEASE PREVIEW -->
+## Start with the budget workbook
 
-![Median within-year monthly sales indices with observed ranges for two Ontario restaurant formats. The full-service median peaks in December. The limited-service median peaks in August, ahead of July by 0.24 index points.](examples/seasonal-profile.png)
+Open the [budget workbook](examples/annual-budget.xlsx). Enter a whole-dollar target in B4, up to the limit shown in G5, and pick a restaurant format in D4.
 
-<!-- END RELEASE PREVIEW -->
+To compare with store sales, enter the year of your POS records in B6, monthly sales in B9:B20, and days open in C9:C20. Columns E to G show how your sales shares compare with Ontario's. Column I, `Ontario budget (CAD)`, always splits the target using the provincial shares. The workbook rounds those shares before allocating dollars, which can shift a dollar between months compared with the command below.
 
-An index of 100 is the average month of the same year. The shaded range is the lowest and highest value over the four years.
+The benchmark uses 2022–2025. Repeating the prior year's sales shares had lower error than the seasonal median in all four [provincial backtests](examples/report.md#retrospective-allocation-checks-for-2024-and-2025). For full service in 2024, the mean monthly errors were 0.21 and 0.49 percentage points, respectively.
 
-## Split your own annual budget
+## Write an Ontario budget CSV
 
-Needs Git, [uv](https://docs.astral.sh/uv/), and Python 3.9 to 3.13.
-
-```sh
-git clone https://github.com/ByronLi0207/ontario-restaurant-seasonality.git
-cd ontario-restaurant-seasonality
-uv run --locked python -m data_report --snapshot --annual-budget-cad 960000
-```
-
-Open the printed `output/runs/<id>/annual-budget.csv` path. The file has one row per month and format. The first three rows are shown below.
-
-```csv
-month,series,monthly_median_index,annual_budget_share,annual_budget_cad,allocated_cad
-01,full_service,84.102192,0.0698557131,960000,67061
-02,full_service,82.764751,0.0687448277,960000,65995
-03,full_service,96.810435,0.0804112450,960000,77195
-```
-
-In the [budget spreadsheet](examples/annual-budget.xlsx), enter a whole-dollar target in B4 (up to the limit in G5) and select the format in D4. The worksheet uses rounded shares, so it can move a dollar between months compared with the command. Both totals equal the target.
-
-<!-- BEGIN RELEASE WORKED BUDGET -->
-
-For a standalone full-service February stress case, multiply the CAD $80,000 monthly baseline by the unrounded February index divided by 100. The index is about 82.764750709. The result is CAD $66,211.80 to the nearest cent and CAD $66,212 to the nearest dollar. In the default CAD $960,000 fixed annual plan, February receives CAD $65,995 because its share uses the sum of all 12 median indices as the denominator.
-
-<!-- END RELEASE WORKED BUDGET -->
-
-## Split a budget from POS sales
-
-From the repository root, give the command a comma-delimited UTF-8 CSV. Total POS transactions by month before running the command. Use the headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, up to two decimal places).
-Provide all 12 months from one calendar year, one row per month. Enter zero for a closed month, fill in missing sales, and quote amounts with thousands separators (for example, `"12,500.25"`). Annual sales must be positive.
-Blank rows are ignored. Extra columns can stay if each row matches the header.
-The command compares store shares with the bundled 2022-2025 Ontario benchmark for `full_service` or `limited_service`. The gap is store minus Ontario in percentage points. Both allocations sum to the target in whole CAD dollars.
+Run the budget commands from the repository checkout with Python 3.9 to 3.13.
 
 ```sh
-uv run --locked python -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000
+python3 -m data_report --series full_service --annual-budget-cad 960000
 ```
+
+```text
+Split CAD 960,000 across 12 months for full-service restaurants.
+Open output/annual-budget.csv.
+```
+
+The 12 monthly allocations add up to the target in whole Canadian dollars. Use `--series limited_service` for limited-service eating places. `--output-dir` sets the folder. `--details` shows the benchmark source and retrieval date.
+
+## Write a store budget from POS sales
+
+Save a comma-delimited UTF-8 CSV with headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Total transactions by month and supply one row for each of the 12 months of a calendar year. Quote amounts that contain commas. The year's sales must be positive.
+
+Enter zero only when sales really were zero. Recover missing sales before running the command. For example, if February 2025 had no sales, the command prints this warning separately from the CSV.
+
+```text
+The store budget assigns CAD 0 to 2025-02 because sales were zero. If the store will be open in those months, review the Ontario budget column.
+```
+
+```sh
+python3 -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000
+```
+
+The command prints CSV to the terminal. Add `> store-budget.csv` to save it. Here are the header and first two months.
 
 ```csv
 source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_budget_cad,ontario_budget_cad
 2025-01,68420.75,6.3859,6.9856,-0.5996,61305,67061
 2025-02,64918.20,6.0590,6.8745,-0.8155,58167,65995
-2025-03,78115.42,7.2908,8.0411,-0.7504,69991,77195
-2025-04,80331.00,7.4975,7.8633,-0.3658,71976,75488
-2025-05,91774.58,8.5656,8.7056,-0.1400,82230,83574
-2025-06,99223.45,9.2608,8.9701,0.2908,88904,86113
-2025-07,107842.18,10.0653,8.8726,1.1926,96626,85177
-2025-08,112406.11,10.4912,9.0621,1.4291,100716,86996
-2025-09,93025.70,8.6824,8.4701,0.2123,83351,81313
-2025-10,88194.07,8.2314,8.3576,-0.1262,79022,80233
-2025-11,82660.39,7.7150,8.3399,-0.6249,74064,80063
-2025-12,104518.36,9.7550,9.4575,0.2975,93648,90792
 ```
 
-## What the data show
+The share gap is store minus Ontario, in percentage points. Each of the two budget columns adds up to the annual target.
 
-<!-- BEGIN RELEASE FINDINGS -->
+## Read or rebuild the report
 
-In the release snapshot retrieved on December 1, 2026, each monthly or per-calendar-day median uses one index per study year. An index of 100 represents the same year's average month or day.
+![Ontario's monthly sales indices are lowest in February for both restaurant formats. Full service peaks in December and limited service peaks in August.](examples/seasonal-profile.png)
 
-| Restaurant format | Monthly low | Monthly high | Per-calendar-day low | Per-calendar-day high |
-| --- | --- | --- | --- | --- |
-| Full-service restaurants | February (82.8) | December (113.9) | January (82.6) | December (111.7) |
-| Limited-service eating places | February (83.7) | August (108.3) | January (86.3) | June (107.0) |
+An index of 100 is the average month of the same year. The shaded range spans 2022–2025. See the [full report](examples/ontario-restaurant-seasonality.pdf), [one-page summary](examples/summary.pdf), or [chart data](examples/chart-data.html). Install [uv](https://docs.astral.sh/uv/) to rebuild the report.
 
-For limited service, the highest median nominal monthly sales occurred in July. On the monthly index, August led July by 0.24 points.
+```sh
+uv run --locked python -m data_report --report --snapshot
+```
 
-The omission columns recalculate the monthly medians without the named year.
+```text
+Built the Ontario sales report for 2022 to 2025.
+Open output/latest.json to find the report files.
+```
 
-| Year | Limited-service monthly leader in that year | Limited-service monthly leader without that year | Full-service monthly low without that year |
-| --- | --- | --- | --- |
-| 2022 | July | August | February |
-| 2023 | July | August | February |
-| 2024 | August | August | February |
-| 2025 | August | July | January |
+Use `--report` to build the reports and supporting tables. With `--snapshot`, the report uses the bundled data. Omitting `--snapshot` downloads the current Statistics Canada table to pick up revisions to the same 2022–2025 observations. Both budget commands always use the bundled years.
 
-Both per-calendar-day lows and the limited-service daily high hold when any one year is omitted.
-
-<!-- END RELEASE FINDINGS -->
-
-The full write-up is a seven-page report, [examples/ontario-restaurant-seasonality.pdf](examples/ontario-restaurant-seasonality.pdf), with a [one-page summary](examples/summary.pdf).
-
-## Other outputs
-
-| File | Contents |
-| --- | --- |
-| `seasonal-profile.csv` | median index and range for each month and format |
-| `seasonal-ranks.csv` | lowest and highest months, with each year left out in turn |
-| `monthly-sales.csv` | the sales figures used |
-| `pdf/` | the report, the summary and the chart data |
-
-Without `--snapshot` the command downloads the current table from Statistics Canada instead of using the copy in `data/`.
+The main command exits with status 2 for invalid options, including when both `--series` and `--report` are omitted. It exits with status 1 if loading data or writing output fails.
 
 ## Data and limits
 
-- The source is the unadjusted Ontario series in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These are province-wide totals in current dollars, so they include price changes, the number of trading days and changes in the number of outlets.
-- Each median is taken over four values. The pattern describes these four years. It is not a forecast.
-- One restaurant can differ a great deal from the provincial total. Use your own sales history where you have it.
+The source is the unadjusted Ontario series in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These province-wide sales totals are in current dollars. Prices, the number of trading days, and the number of outlets can all affect the totals. Use local records when setting a store's operating budget.
 
 Adapted from Statistics Canada, Monthly survey of food services and drinking places, Table 21-10-0019-01, January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product. The data are under the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence); see [data/README.md](data/README.md).
 
@@ -117,6 +80,6 @@ Adapted from Statistics Canada, Monthly survey of food services and drinking pla
 uv run --locked pytest -q
 ```
 
-Steps for refreshing the data snapshot are in [docs/maintaining.md](docs/maintaining.md). The code is under the MIT license.
+See [maintaining the data and reports](docs/maintaining.md). The code uses the MIT licence.
 
 Developed with AI coding assistants under the author's direction.

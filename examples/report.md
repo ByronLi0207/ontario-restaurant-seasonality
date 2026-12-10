@@ -57,16 +57,16 @@ The daily index compares a month's sales per calendar day with the same year's s
 
 ## 5. Operating example
 
-With a CAD $80,000 full-service baseline month, multiply the baseline by the month's unrounded index divided by 100. The observed-index scenarios apply the historical minimum and maximum in the same way.
+This worked example uses a CAD $80,000 monthly baseline for a full-service restaurant. Multiply the baseline by the month's unrounded index divided by 100. The observed-index scenarios apply the historical minimum and maximum in the same way.
 
 | Month | Median index (rounded) | Median case (CAD) | Observed-index cases (CAD) |
 | --- | --- | --- | --- |
 | February | 82.8 | $66,212 | $58,187 to $71,804 |
 | December | 113.9 | $91,090 | $89,638 to $93,193 |
 
-For a fixed annual amount, divide each monthly median by the sum of all 12 monthly medians and multiply by the annual amount. The [annual budget CSV](annual-budget.csv) allocates CAD $960,000 for each format. It distributes leftover dollars by largest remainder and resolves tied remainders in calendar order.
+For a fixed annual amount, divide each monthly median by the sum of all 12 monthly medians and multiply by the annual amount. The [annual budget CSV](annual-budget.csv) covers both formats. It distributes leftover dollars by largest remainder and resolves tied remainders in calendar order.
 
-Check the pattern against your own sales and days open. Use card settlement dates, fees, opening cash and dated expenses to estimate cash available. The [summary](summary.pdf) includes a dated example.
+Check the pattern against your own sales and days open. Use card settlement dates, fees, opening cash and dated expenses to estimate cash available.
 
 ## 6. Data and methods
 

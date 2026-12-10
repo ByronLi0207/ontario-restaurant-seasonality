@@ -71,10 +71,9 @@ def read_release_analysis(generation):
 
 
 def render_report_markdown(generation):
-    """Render a seven-section, GitHub-readable report using the exact input values."""
+    """Render a GitHub-readable report using the exact input values."""
     results = read_release_analysis(generation)
     provenance = json.loads((generation / "provenance.json").read_text(encoding="utf-8"))
-    annual_budget = int(read_csv_rows(generation / "annual-budget.csv")[0]["annual_budget_cad"])
     full, limited = (results[name] for name in SERIES)
 
     monthly_rows, daily_rows = [], []
@@ -184,13 +183,13 @@ The daily index compares a month's sales per calendar day with the same year's s
 
 ## 5. Operating example
 
-With a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} full-service baseline month, multiply the baseline by the month's unrounded index divided by 100. The observed-index scenarios apply the historical minimum and maximum in the same way.
+This worked example uses a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} monthly baseline for a full-service restaurant. Multiply the baseline by the month's unrounded index divided by 100. The observed-index scenarios apply the historical minimum and maximum in the same way.
 
 {markdown_table(("Month", "Median index (rounded)", "Median case (CAD)", "Observed-index cases (CAD)"), stress_rows)}
 
-For a fixed annual amount, divide each monthly median by the sum of all 12 monthly medians and multiply by the annual amount. The [annual budget CSV](annual-budget.csv) allocates CAD ${annual_budget:,} for each format. It distributes leftover dollars by largest remainder and resolves tied remainders in calendar order.
+For a fixed annual amount, divide each monthly median by the sum of all 12 monthly medians and multiply by the annual amount. The [annual budget CSV](annual-budget.csv) covers both formats. It distributes leftover dollars by largest remainder and resolves tied remainders in calendar order.
 
-Check the pattern against your own sales and days open. Use card settlement dates, fees, opening cash and dated expenses to estimate cash available. The [summary](summary.pdf) includes a dated example.
+Check the pattern against your own sales and days open. Use card settlement dates, fees, opening cash and dated expenses to estimate cash available.
 
 ## 6. Data and methods
 
@@ -236,8 +235,6 @@ The two retrospective checks use the same published data vintage retrieved {prov
 def publish_examples(generation, output_dir):
     """Copy the generated examples and build a deterministic, flat download."""
     files = {Path(name).name: (generation / name).read_bytes() for name in COPY_FILES}
-    if files["annual-budget.csv"] != (generation / "pdf/annual-budget.csv").read_bytes():
-        raise ValueError("The PDF budget companion differs from the generated budget")
     files["report.md"] = render_report_markdown(generation).encode("utf-8")
     files["chart-data.md"] = render_chart_data(generation).encode("utf-8")
 

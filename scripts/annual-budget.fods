@@ -858,7 +858,7 @@
       <text:p>Ontario per-day index</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce5" office:value-type="string" calcext:value-type="string">
-      <text:p>Allocated budget (CAD)</text:p>
+      <text:p>Ontario budget (CAD)</text:p>
      </table:table-cell>
      <table:table-cell table:style-name="ce5" office:value-type="string" calcext:value-type="string">
       <text:p>POS input check</text:p>

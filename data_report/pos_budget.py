@@ -160,6 +160,13 @@ def main(argv=None):
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
+    zero_sales = [f"{year}-{month:02d}" for month in MONTHS if sales[month] == 0]
+    if zero_sales:
+        print(
+            f"The store budget assigns CAD 0 to {', '.join(zero_sales)} because sales were zero. "
+            "If the store will be open in those months, review the Ontario budget column.",
+            file=sys.stderr,
+        )
     return 0
 
 

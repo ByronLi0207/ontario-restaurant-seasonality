@@ -97,6 +97,7 @@ def test_workbook_matches_published_benchmark_and_default_budget():
     assert values["B4"] == "960000"
     assert values["D4"] == "Full service"
     assert values["I4"] == "0"
+    assert values["I8"] == "Ontario budget (CAD)"
     assert all(cell.get("t") != "e" for cell in cells.values())
 
     with (EXAMPLES / "annual-budget.csv").open(newline="", encoding="utf-8") as file:
@@ -283,6 +284,7 @@ def test_office_withholds_all_pos_shares_after_an_invalid_sale_paste(office_reca
     assert float(outputs["zero"]["G9"]) == pytest.approx(-6.98557131)
     assert outputs["zero"]["B21"] == "901800"
     assert outputs["zero"]["E21"] == "1"
+    assert outputs["zero"]["I9"] == _values(WORKBOOK)["I9"]
     assert outputs["zero_year"]["B21"] == "0"
     assert not outputs["zero_year"]["E9"]
     assert not outputs["zero_year"]["G9"]

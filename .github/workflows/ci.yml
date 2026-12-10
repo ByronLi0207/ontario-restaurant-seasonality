@@ -18,14 +18,18 @@ jobs:
         os: [ubuntu-24.04]
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
         include:
+          - os: ubuntu-24.04
+            python-version: "3.12"
+            release-check: true
           - os: windows-2025
             python-version: "3.12"
     env:
       UV_PYTHON: ${{ matrix.python-version }}
+      CHECK_RELEASE: ${{ matrix.release-check && github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ env.CHECK_RELEASE == 'true' && '0' || '1' }}
           persist-credentials: false
         env:
           GIT_CONFIG_COUNT: "1"
@@ -44,46 +48,44 @@ jobs:
           enable-cache: false
       - name: Install locked dependencies
         run: uv sync --locked
-      - name: Install spreadsheet and visual text checks
-        if: runner.os == 'Linux' && matrix.python-version == '3.12'
+      - name: Smoke-test budget commands after installation
+        shell: bash
+        run: |
+          uv run --locked --no-sync python -m data_report --snapshot --series full_service --annual-budget-cad 960000 --output-dir output/ci-budget
+          uv run --locked --no-sync python -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000
+      - name: Install spreadsheet checks
+        if: matrix.release-check
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends libreoffice-calc tesseract-ocr \
+          sudo apt-get install -qy --no-install-recommends libreoffice-calc
+      - name: Install visual text checks
+        if: env.CHECK_RELEASE == 'true'
+        run: |
+          sudo apt-get install -qy --no-install-recommends tesseract-ocr \
             tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr-chi-tra tesseract-ocr-jpn \
             tesseract-ocr-kor fonts-noto-cjk
       - name: Run tests
         run: uv run --locked pytest -q
-      - name: Build reports from the release snapshot
-        shell: bash
+      - name: Build and compare the release examples
+        if: env.CHECK_RELEASE == 'true'
         run: |
-          uv run --locked python -m data_report --snapshot --output-dir output/ci
-          uv run --locked python - <<'PY'
-          import json
-          from pathlib import Path
-          from data_report.__main__ import REPORT_FILES
-
-          root = Path("output/ci")
-          generation = root / json.loads((root / "latest.json").read_text(encoding="utf-8"))["generation"]
-          for name in REPORT_FILES:
-              assert (generation / name).stat().st_size > 0, name
-          print("Verified complete output generation.")
-          PY
-      - name: Stage public examples from the generated report
-        run: uv run --locked python scripts/package_report.py output/ci --staging-root output/staged
-      - name: Compare staged content with the release
-        run: uv run --locked python scripts/check_release.py output/staged
-      - name: Check public text
-        run: uv run --locked python scripts/check_public_text.py output/ci/latest.json output/ci/runs output/staged
+          uv run --locked python -m data_report --report --snapshot --output-dir output/ci
+          uv run --locked python scripts/package_report.py output/ci --staging-root output/staged
+          uv run --locked python scripts/check_release.py output/staged
       - name: Rebuild and verify the staged workbook
-        if: runner.os == 'Linux' && matrix.python-version == '3.12'
+        if: env.CHECK_RELEASE == 'true'
         run: |
           uv run --locked python scripts/build_budget_workbook.py --rebuild --source-dir output/staged --workbook output/staged-workbook.xlsx
           uv run --locked python scripts/build_budget_workbook.py --verify-calculations --source-dir output/staged --workbook output/staged-workbook.xlsx
-      - name: Check visible chart text
-        if: runner.os == 'Linux' && matrix.python-version == '3.12'
-        run: uv run --locked python scripts/check_public_text.py --ocr output/ci/latest.json output/ci/runs output/staged output/staged-workbook.xlsx
       - name: Check live download on manual runs
-        if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux' && matrix.python-version == '3.12'
+        if: env.CHECK_RELEASE == 'true' && github.event_name == 'workflow_dispatch'
+        run: uv run --locked python -m data_report --report --save-source-zip --output-dir output/live
+      - name: Check public text, Git history, and chart images
+        if: env.CHECK_RELEASE == 'true'
+        shell: bash
         run: |
-          uv run --locked python -m data_report --save-source-zip --output-dir output/live
-          uv run --locked python scripts/check_public_text.py output/live/latest.json output/live/runs
+          paths=(output/ci/latest.json output/ci/runs output/staged output/staged-workbook.xlsx)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            paths+=(output/live/latest.json output/live/runs)
+          fi
+          uv run --locked python scripts/check_public_text.py --ocr "${paths[@]}"
