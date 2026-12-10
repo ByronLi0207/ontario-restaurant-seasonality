@@ -15,12 +15,14 @@ from pypdf.errors import PyPdfError
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from data_report.data import SNAPSHOT_NAME
 from data_report.publication import release_directory
+from scripts.package_report import BUNDLE_NAME as BUNDLE, EXAMPLE_FILE_NAMES
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-BUNDLE = "report-bundle.zip"
-BUNDLED_ASSETS = ("seasonal-profile.png", "ontario-restaurant-seasonality.pdf", "summary.pdf")
+SNAPSHOT = EXAMPLES.parent / "data" / SNAPSHOT_NAME
+NORMALIZED_NAME = "normalized-sales.csv"
 RELEASE_FILES = (
     "annual-budget.csv", "chart-data.html", "chart-data.md", "monthly-sales.csv",
     "ontario-restaurant-seasonality.pdf", "provenance.json", "report.md",
@@ -67,31 +69,18 @@ def compare(name, read_staged, read_example):
     return None
 
 
-def bundle_differences(staged_path, example_path):
-    with ZipFile(staged_path) as staged, ZipFile(example_path) as example:
-        if sorted(staged.namelist()) != sorted(example.namelist()):
-            yield f"{BUNDLE} has different member names"
-            return
-        for name in (*RELEASE_FILES, "normalized-sales.csv"):
-            difference = compare(name, staged.read, example.read)
-            if difference:
-                yield f"{BUNDLE}/{difference}"
-
-        # Each bundle must contain its own release's assets byte for byte.
-        # Across releases, PDFs use the semantic comparison and CLI tests use
-        # a raster tolerance for the chart.
-        for path, archive, label in (
-            (staged_path, staged, "staged release"),
-            (example_path, example, "committed examples"),
-        ):
-            for name in BUNDLED_ASSETS:
-                try:
-                    matches = archive.read(name) == path.with_name(name).read_bytes()
-                except READ_ERRORS:
-                    yield f"{BUNDLE}/{name} or its standalone file could not be read in the {label}"
-                    continue
-                if not matches:
-                    yield f"{BUNDLE}/{name} differs from its standalone file in the {label}"
+def bundle_differences(directory, archive, label):
+    if sorted(archive.namelist()) != sorted((*EXAMPLE_FILE_NAMES, NORMALIZED_NAME)):
+        yield f"{BUNDLE} has different member names in the {label}"
+        return
+    for name in EXAMPLE_FILE_NAMES:
+        try:
+            matches = archive.read(name) == (directory / name).read_bytes()
+        except READ_ERRORS:
+            yield f"{BUNDLE}/{name} or its standalone file could not be read in the {label}"
+            continue
+        if not matches:
+            yield f"{BUNDLE}/{name} differs from its standalone file in the {label}"
 
 
 def release_differences(staged, examples):
@@ -109,7 +98,19 @@ def release_differences(staged, examples):
         if difference:
             yield difference
     try:
-        yield from bundle_differences(staged / BUNDLE, examples / BUNDLE)
+        with ZipFile(staged / BUNDLE) as staged_archive:
+            yield from bundle_differences(staged, staged_archive, "staged release")
+            example_bundle = examples / BUNDLE
+            if example_bundle.exists():
+                with ZipFile(example_bundle) as example_archive:
+                    yield from bundle_differences(examples, example_archive, "committed examples")
+                    difference = compare(NORMALIZED_NAME, staged_archive.read, example_archive.read)
+            else:
+                difference = compare(
+                    NORMALIZED_NAME, staged_archive.read, lambda _: SNAPSHOT.read_bytes(),
+                )
+            if difference:
+                yield f"{BUNDLE}/{difference}"
     except READ_ERRORS:
         yield f"{BUNDLE} could not be read in the staged or committed examples"
 

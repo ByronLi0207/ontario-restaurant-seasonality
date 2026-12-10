@@ -12,6 +12,9 @@ from PIL.PngImagePlugin import PngInfo
 from pypdf import PdfWriter
 from pypdf.generic import NameObject, TextStringObject
 
+from data_report.data import SNAPSHOT_NAME
+from scripts.package_report import EXAMPLE_FILE_NAMES
+
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -23,7 +26,16 @@ BUNDLE = "report-bundle.zip"
 
 @pytest.fixture
 def staged(tmp_path):
-    return copytree(EXAMPLES, tmp_path / "staged")
+    return copy_release(tmp_path / "staged")
+
+
+def copy_release(target):
+    copytree(EXAMPLES, target)
+    with ZipFile(target / BUNDLE, "w", compression=ZIP_DEFLATED) as archive:
+        for name in EXAMPLE_FILE_NAMES:
+            archive.write(target / name, name)
+        archive.write(ROOT / "data" / SNAPSHOT_NAME, "normalized-sales.csv")
+    return target
 
 
 def check(staged, examples=None):
@@ -126,10 +138,28 @@ def test_detects_bundle_member_drift(staged):
     assert f"{BUNDLE}/normalized-sales.csv" in result.stderr
 
 
+def test_detects_bundle_table_drift(staged):
+    rewrite_bundle(staged / BUNDLE, {"annual-budget.csv": b"changed\n"})
+
+    result = check(staged)
+
+    assert result.returncode == 1
+    assert f"{BUNDLE}/annual-budget.csv differs from its standalone file" in result.stderr
+
+
+def test_requires_the_staged_bundle(staged):
+    (staged / BUNDLE).unlink()
+
+    result = check(staged)
+
+    assert result.returncode == 1
+    assert f"{BUNDLE} could not be read" in result.stderr
+
+
 @pytest.mark.parametrize("name", [CHART, REPORT, SUMMARY])
 @pytest.mark.parametrize("side", ["staged release", "committed examples"])
 def test_detects_bundle_asset_drift(staged, tmp_path, name, side):
-    examples = copytree(EXAMPLES, tmp_path / "examples")
+    examples = copy_release(tmp_path / "examples")
     altered = staged if side == "staged release" else examples
     loose_asset = altered / name
     replacement = BytesIO()

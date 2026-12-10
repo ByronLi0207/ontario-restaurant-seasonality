@@ -13,6 +13,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples/pos-monthly-sales.csv"
+LOCATION_SALES = ROOT / "examples/multi-location-pos.csv"
+LOCATION_PLAN = ROOT / "examples/multi-location-plan.csv"
 SNAPSHOT = ROOT / "data/ontario_restaurant_sales_2022_2025.csv"
 BUDGET = 960_000
 
@@ -319,11 +321,11 @@ def test_pos_budget_labels_monthly_budget_with_explicit_plan_year(tmp_path):
     assert [row[7] for row in plan_rows[1:]] == [f"2027-{month:02d}" for month in range(1, 13)]
 
 
-def _independent_ontario_daily_rates():
+def _independent_ontario_daily_rates(series="full_service"):
     monthly_sales = {}
     with SNAPSHOT.open(encoding="utf-8", newline="") as stream:
         for record in csv.DictReader(stream):
-            if record["series"] == "full_service":
+            if record["series"] == series:
                 year, month = map(int, record["reference_month"].split("-"))
                 monthly_sales.setdefault(year, {})[month] = int(record["receipts_cad_thousands"])
 
@@ -533,3 +535,163 @@ def test_pos_budget_rejects_incomplete_or_ambiguous_plan_configuration(tmp_path,
     assert result.stdout == ""
     assert str(source) in result.stderr
     assert ("planned_days" if days_open else "days_open") in result.stderr
+
+
+def _run_location_budget(directory, source=LOCATION_SALES, plan=LOCATION_PLAN, options=()):
+    return subprocess.run(
+        [sys.executable, "-m", "data_report.pos_budget", str(source),
+         "--location-plan", str(plan), *options],
+        cwd=directory, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+        capture_output=True, text=True, timeout=15,
+    )
+
+
+def test_location_budget_matches_independent_calculation_and_markdown(tmp_path):
+    months = range(1, 13)
+    stores = {
+        "00107": ("full_service", "Full service", 540_000, [27, 16, 0, 26, 27, 28, 27, 26, 24, 25, 28, 26]),
+        "Café|02": ("limited_service", "Limited service", 320_000, [25, 28, 28, 26, 29, 27, 26, 28, 27, 26, 28, 30]),
+    }
+    source, plan = tmp_path / "daily.csv", tmp_path / "schedule.csv"
+    daily_rows = [[" Net SALES (CAD) ", "store ID", "Business  DATE", " Trading DAY ", "Net Orders"], []]
+    plan_rows = [["Location ", "Budget MONTH ", "Planned open DAYS", " Annual TARGET (CAD)", "Restaurant format"]]
+    history = {}
+    for index, (key, (series, _, target, planned)) in enumerate(stores.items()):
+        daily_amounts = [
+            (0, 0) if index == 0 and month == 2 else (125_050 + 173 * month + 1000 * index, 99_900 + 47 * month)
+            for month in months
+        ]
+        history[key] = daily_amounts
+        for month in reversed(months):
+            first_day = f"2025-{month:02d}-01" if index == 0 else f"{month}/1/2025"
+            for day, cents in zip((first_day, f"2025/{month}/2"), daily_amounts[month - 1]):
+                amount = f"{Decimal(cents) / 100:,.2f}"
+                daily_rows.append([amount, key, day, int(cents > 0), 43 if cents else 0])
+            plan_month = f"2027-{month:02d}" if index == 0 else f"{month}/1/2027"
+            plan_rows.append([key, plan_month, planned[month - 1], f"{target:,}", series])
+    for path, rows in ((source, daily_rows), (plan, plan_rows)):
+        with path.open("w", encoding="utf-8-sig", newline="") as stream:
+            csv.writer(stream).writerows(rows)
+
+    result = _run_location_budget(tmp_path, source, plan, options=("--details",))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "Split CAD 860,000 across 12 months for 2 stores using sales per open day.",
+        f"Open {Path('output/location-budget.csv')}.",
+    ]
+    assert "Reopened months use Ontario rates" in result.stderr
+    output = tmp_path / "output/location-budget.csv"
+    assert output.read_bytes().startswith(b"\xef\xbb\xbf")
+    with output.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.reader(stream))
+    assert rows[0] == [
+        "Store ID", "Budget month", "Planned open days", "Store budget (CAD)", "Ontario budget (CAD)",
+        "Difference (CAD)", "Restaurant format", "Annual target (CAD)", "Sales history month",
+        "Historical open days", "Budget basis",
+    ]
+    assert len(rows) == 25
+    for index, (key, (series, name, target, planned)) in enumerate(stores.items()):
+        sales = [sum(amounts) for amounts in history[key]]
+        actual_days = [sum(cents > 0 for cents in amounts) for amounts in history[key]]
+        ontario_rates = _independent_ontario_daily_rates(series)
+        scale = Fraction(sum(sales)) / sum(rate * days for rate, days in zip(ontario_rates, actual_days))
+        store_rates = [Fraction(cents, days) if days else scale * rate
+                       for cents, days, rate in zip(sales, actual_days, ontario_rates)]
+        expected = []
+        for rates in (store_rates, ontario_rates):
+            weights = [rate * days for rate, days in zip(rates, planned)]
+            expected.append(_min_error_allocation([weight / sum(weights) for weight in weights], target))
+
+        store_rows = rows[1 + 12 * index:13 + 12 * index]
+        for month, row in enumerate(store_rows, start=1):
+            position = month - 1
+            store_amount, ontario_amount = (allocation[position] for allocation in expected)
+            basis = {
+                ("00107", 2): "Ontario rate for reopening",
+                ("00107", 3): "Closed in plan",
+            }.get((key, month), "Store sales per open day")
+            assert row == [key, f"2027-{month:02d}", str(planned[position]),
+                           str(store_amount), str(ontario_amount), str(store_amount - ontario_amount),
+                           name, str(target), f"2025-{month:02d}", str(actual_days[position]), basis]
+        assert [sum(int(row[column]) for row in store_rows) for column in (3, 4, 5)] == [target, target, 0]
+
+    markdown = tmp_path / "location-budget.md"
+    result = _run_location_budget(tmp_path, source, plan, options=("--output", str(markdown)))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == f"Open {markdown}."
+    header, separator, *body = markdown.read_text(encoding="utf-8").splitlines()[2:]
+    assert header == "| " + " | ".join(rows[0]) + " |"
+    assert separator == "| " + " | ".join(["---"] * len(rows[0])) + " |"
+    assert body == ["| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |" for row in rows[1:]]
+
+
+@pytest.mark.parametrize(("record", "detail", "hint"), [
+    ("2/29/2025,00107,1200,1", "column 1 ('Business Date')", "Enter a valid date"),
+    ("2025/1/1,00107,1200,1", "column 1 ('Business Date')", "Export one row per store and date"),
+    ("1/2/2025,00107,1200,0", "column 4 ('Trading Day')", "Correct sales or enter 1"),
+    ('1/2/2025,00107,"1,20.50",1', "column 3 ('Net Sales (CAD)')", "nonnegative CAD amount"),
+])
+def test_location_budget_diagnoses_invalid_daily_row(tmp_path, record, detail, hint):
+    source = tmp_path / "invalid daily.csv"
+    source.write_text(
+        f"Business Date,Location,Net Sales (CAD),Trading Day\n2025-01-01,00107,100,1\n\n{record}\n",
+        encoding="utf-8",
+    )
+    result = _run_location_budget(tmp_path, source)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert not (tmp_path / "output").exists()
+    for message in (str(source), "line 4", detail, hint):
+        assert message in result.stderr
+
+
+@pytest.mark.parametrize(("column", "value", "hint"), [
+    (0, "UNKNOWN", "Match a store ID in the POS file"),
+    (1, "2027-11", "Keep one row per store and month"),
+    (2, "32", "Enter a whole number from 0 to 31"),
+    (3, "1.25", "whole CAD dollars"),
+    (3, "1", "use the same annual target"),
+    (4, "full_service", "use the same restaurant format"),
+])
+def test_location_budget_keeps_existing_output_on_plan_error(tmp_path, column, value, hint):
+    plan = tmp_path / "invalid plan.csv"
+    with LOCATION_PLAN.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.reader(stream))
+    rows[-1][column] = value
+    with plan.open("w", encoding="utf-8", newline="") as stream:
+        csv.writer(stream).writerows(rows)
+    output = tmp_path / "budget.csv"
+    original = b"previous budget\r\n"
+    output.write_bytes(original)
+
+    result = _run_location_budget(tmp_path, plan=plan, options=("--output", str(output)))
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert output.read_bytes() == original
+    for message in (str(plan), f"line {len(rows)}, column {column + 1} ({rows[0][column]!r})", hint):
+        assert message in result.stderr
+
+
+@pytest.mark.parametrize(("options", "hint"), [
+    (("--series", "limited_service"), "Remove it with --location-plan"),
+    (("--output", "location-budget.xlsx"), "use a .csv or .md file"),
+    (("--output", "first.csv", "--output", "second.csv"), "conflicting values for --output"),
+])
+def test_location_budget_rejects_invalid_option_combinations(tmp_path, options, hint):
+    result = _run_location_budget(tmp_path, options=options)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert hint in result.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_location_budget_rejects_an_output_that_would_replace_input(tmp_path):
+    source = tmp_path / "daily.csv"
+    original = LOCATION_SALES.read_bytes()
+    source.write_bytes(original)
+    result = _run_location_budget(tmp_path, source, options=("--output", str(source)))
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "output would replace an input file" in result.stderr
+    assert source.read_bytes() == original

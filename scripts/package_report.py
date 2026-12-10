@@ -36,8 +36,9 @@ COPY_FILES = (
     "annual-budget.csv", "provenance.json",
 )
 EXAMPLE_FILE_NAMES = tuple(Path(name).name for name in COPY_FILES) + (
-    "report.md", "chart-data.md", "report-bundle.zip",
+    "report.md", "chart-data.md",
 )
+BUNDLE_NAME = "report-bundle.zip"
 
 
 def read_csv_rows(path):
@@ -249,7 +250,7 @@ def publish_examples(generation, output_dir):
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             archive.writestr(info, data)
-    files["report-bundle.zip"] = bundle.getvalue()
+    files[BUNDLE_NAME] = bundle.getvalue()
 
     output_dir.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
@@ -257,7 +258,7 @@ def publish_examples(generation, output_dir):
 
 
 def stage_examples(generation, output_root):
-    with stage_generation(output_root, EXAMPLE_FILE_NAMES) as (bundle, published):
+    with stage_generation(output_root, (*EXAMPLE_FILE_NAMES, BUNDLE_NAME)) as (bundle, published):
         publish_examples(generation, bundle)
     return published
 

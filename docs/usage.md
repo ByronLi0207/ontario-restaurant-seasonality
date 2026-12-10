@@ -80,11 +80,44 @@ python3 -m data_report.pos_budget examples/pos-sales-days.csv --series full_serv
 
 The command produces the same CSV and terminal message as the example above.
 
+## Budget several stores
+
+Use one daily POS export and one opening plan for all stores. The [daily POS file](../examples/multi-location-pos.csv) and [opening plan](../examples/multi-location-plan.csv) are synthetic examples. The daily file has three sample dates per month per store. Use your full daily export for a budget.
+
+The POS file needs `Business Date`, `Location`, `Net Sales (CAD)`, and `Trading Day`. Include records from all 12 months of one history year, with one row per store and date. Use `1` for an open day and `0` with zero sales for a closed day. A date with no row adds no open day. Enter nonnegative net sales before tax, with up to two decimal places. You can leave extra columns such as `Net Orders` in the export.
+
+The plan needs `Location`, `Budget Month`, `Planned Open Days`, `Annual Target (CAD)`, and `Restaurant Format`. Use one row per store and month for all 12 months of one budget year. Repeat the whole-dollar target and format (`full_service` or `limited_service`) on each row for that store. Use `0` for a planned closure. Use the same store IDs in both files. Either file can use `Store ID` for the `Location` header.
+
+Save the files as UTF-8 CSV. Header case and spacing can vary. Quote amounts with thousands separators, such as `"1,250.50"`. Use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY` for dates. A budget month can also use `YYYY-MM`. Blank rows are fine.
+
+```sh
+python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-plan examples/multi-location-plan.csv
+```
+
+```text
+Split CAD 1,875,000 across 12 months for 2 stores using sales per open day.
+Open output/location-budget.csv.
+```
+
+The first two rows show store `NL-017`. It plans to open for 16 days in February during renovations.
+
+```csv
+Store ID,Budget month,Planned open days,Store budget (CAD),Ontario budget (CAD),Difference (CAD),Restaurant format,Annual target (CAD),Sales history month,Historical open days,Budget basis
+NL-017,2027-01,27,86876,74254,12622,Full service,1050000,2025-01,3,Store sales per open day
+NL-017,2027-02,16,45164,47877,-2713,Full service,1050000,2025-02,2,Store sales per open day
+```
+
+Both budget columns add up to each store's annual target in whole Canadian dollars. The difference is the store budget minus the Ontario budget. Both budgets use the planned open days. If a store reopens after a full month of historical closure, the store budget uses an Ontario-based rate for that month. A rerun recalculates all 12 months.
+
+Use `--output output/location-budget.md` for a Markdown table or `--output budgets.csv` to choose another CSV path. If your IDs have leading zeroes, set `Store ID` to Text before loading. See the [Excel CSV import steps](https://support.microsoft.com/en-us/excel/keeping-leading-zeros-and-large-numbers).
+
 ## Read or rebuild the report
 
 ![Ontario's monthly sales indices are lowest in February for both restaurant formats. Full service peaks in December and limited service peaks in August.](../examples/seasonal-profile.png)
 
-An index of 100 is the average month of the same year. The shaded range spans 2022–2025. See the [full report](../examples/ontario-restaurant-seasonality.pdf), [one-page summary](../examples/summary.pdf), or [chart data](../examples/chart-data.md). The local report bundle also includes `chart-data.html` for the PDF's figure links. Install [uv](https://docs.astral.sh/uv/) to rebuild the report.
+An index of 100 is the average month of the same year. The shaded range spans 2022–2025. See the [full report](../examples/ontario-restaurant-seasonality.pdf), [one-page summary](../examples/summary.pdf), or [chart data](../examples/chart-data.md). Install [uv](https://docs.astral.sh/uv/) to rebuild the report.
+
+For offline use, [build the report ZIP locally](maintaining.md#stage-a-release). It includes `chart-data.html` for the PDF's figure links.
 
 ```sh
 uv run --locked python -m data_report --report --snapshot
@@ -97,7 +130,7 @@ Built the Ontario sales report for 2022 to 2025.
 Open output/latest.json to find the report files.
 ```
 
-Use `--report` to build the reports and supporting tables. With `--snapshot`, the report uses the bundled data. Omitting `--snapshot` downloads the current Statistics Canada table to pick up revisions to the same 2022–2025 observations. Both budget commands always use the bundled years.
+Use `--report` to build the reports and supporting tables. With `--snapshot`, the report uses the bundled data. Omitting `--snapshot` downloads the current Statistics Canada table to pick up revisions to the same 2022–2025 observations. The budget commands always use the bundled years.
 
 Use `--save-source-zip` on a live report run to keep the downloaded archive.
 

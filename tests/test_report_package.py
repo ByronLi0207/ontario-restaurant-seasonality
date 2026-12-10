@@ -110,14 +110,16 @@ def test_package_requires_an_explicit_staging_directory(tmp_path, capsys):
     assert "--examples-dir" in capsys.readouterr().err
 
 
-def test_published_report_and_bundle_match_the_published_examples():
+def test_staged_bundle_matches_the_published_examples(generation, tmp_path):
     report = render_report_markdown(EXAMPLES)
     assert report == (EXAMPLES / "report.md").read_text(encoding="utf-8")
     provenance = json.loads((EXAMPLES / "provenance.json").read_text(encoding="utf-8"))
     assert f'Data retrieved {provenance["retrieved_on"]} (UTC).' in report
     assert "Median case (CAD)" in report
 
-    with ZipFile(EXAMPLES / ARCHIVE) as archive:
+    assert not (EXAMPLES / ARCHIVE).exists()
+    release = stage_examples(generation, tmp_path / "release")
+    with ZipFile(release / ARCHIVE) as archive:
         assert set(archive.namelist()) == COPY_FILES | {"normalized-sales.csv"}
         assert {
             link.partition("#")[0]
@@ -126,7 +128,8 @@ def test_published_report_and_bundle_match_the_published_examples():
         } <= set(archive.namelist())
         for name in COPY_FILES:
             if Path(name).suffix in {".html", ".md"}:
-                assert archive.read(name).decode("utf-8") == (EXAMPLES / name).read_text(encoding="utf-8")
+                bundled = archive.read(name).decode("utf-8").replace("\r\n", "\n")
+                assert bundled == (EXAMPLES / name).read_text(encoding="utf-8")
             else:
                 assert archive.read(name) == (EXAMPLES / name).read_bytes()
         assert archive.read("normalized-sales.csv") == (

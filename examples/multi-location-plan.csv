@@ -1,0 +1,25 @@
+Location,Budget Month,Planned Open Days,Annual Target (CAD),Restaurant Format
+NL-017,2027-01,27,"1,050,000",full_service
+NL-017,2027-02,16,"1,050,000",full_service
+NL-017,2027-03,27,"1,050,000",full_service
+NL-017,2027-04,26,"1,050,000",full_service
+NL-017,2027-05,27,"1,050,000",full_service
+NL-017,2027-06,26,"1,050,000",full_service
+NL-017,2027-07,28,"1,050,000",full_service
+NL-017,2027-08,28,"1,050,000",full_service
+NL-017,2027-09,26,"1,050,000",full_service
+NL-017,2027-10,27,"1,050,000",full_service
+NL-017,2027-11,26,"1,050,000",full_service
+NL-017,2027-12,29,"1,050,000",full_service
+NL-042,2027-01,28,"825,000",limited_service
+NL-042,2027-02,25,"825,000",limited_service
+NL-042,2027-03,28,"825,000",limited_service
+NL-042,2027-04,27,"825,000",limited_service
+NL-042,2027-05,28,"825,000",limited_service
+NL-042,2027-06,27,"825,000",limited_service
+NL-042,2027-07,29,"825,000",limited_service
+NL-042,2027-08,29,"825,000",limited_service
+NL-042,2027-09,26,"825,000",limited_service
+NL-042,2027-10,28,"825,000",limited_service
+NL-042,2027-11,27,"825,000",limited_service
+NL-042,2027-12,30,"825,000",limited_service

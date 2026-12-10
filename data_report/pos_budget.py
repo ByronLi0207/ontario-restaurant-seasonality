@@ -6,8 +6,11 @@ import re
 import sys
 from calendar import monthrange
 from contextlib import contextmanager
+from datetime import date
 from fractions import Fraction
+from html import escape
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .analysis import MONTHS, SERIES, analyze
 from .budget import allocate_annual_budget, annual_budget_shares
@@ -19,6 +22,15 @@ _REFERENCE_MONTH = re.compile(
 )
 _AMOUNT = re.compile(r"\$?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.([0-9]{1,2}))?")
 _UNDECODED_BYTE = re.compile("[\udc80-\udcff]")
+_YEAR_FIRST_DATE = re.compile(r"([0-9]{4})([-/])([0-9]{1,2})\2([0-9]{1,2})")
+_MONTH_FIRST_DATE = re.compile(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})")
+_BUDGET_MONTH = re.compile(r"([0-9]{4})-(0[1-9]|1[0-2])")
+_LOCATION_HEADERS = (
+    "Store ID", "Budget month", "Planned open days", "Store budget (CAD)", "Ontario budget (CAD)",
+    "Difference (CAD)", "Restaurant format", "Annual target (CAD)", "Sales history month",
+    "Historical open days", "Budget basis",
+)
+_FORMAT_NAMES = {"full_service": "Full service", "limited_service": "Limited service"}
 
 
 def _records(stream):
@@ -50,7 +62,7 @@ def _header_name(field):
 
 
 @contextmanager
-def _monthly_csv(path):
+def _csv_input(path):
     # Keep invalid bytes until parsing can identify their row and column.
     try:
         with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
@@ -76,9 +88,7 @@ def _column(header, line, field, flag=None, required=True):
     return None
 
 
-def _calendar_rows(records, header_line, header, month_column, month_field):
-    year = None
-    seen = set()
+def _sized_rows(records, header):
     for line, row in records:
         if len(row) < len(header):
             column = len(row)
@@ -90,6 +100,13 @@ def _calendar_rows(records, header_line, header, month_column, month_field):
                 f"line {line}, column {len(header) + 1}: extra field. "
                 "Match the columns in the header and quote amounts with thousands separators."
             )
+        yield line, row
+
+
+def _calendar_rows(records, header_line, header, month_column, month_field):
+    year = None
+    seen = set()
+    for line, row in _sized_rows(records, header):
         reference = row[month_column].strip()
         month_cell = _cell(line, month_column, month_field)
         if not reference:
@@ -158,7 +175,7 @@ def _check_plan(planned_days, sales, days_open, cell):
 
 
 def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file, plan_year):
-    with _monthly_csv(path) as (records, header_line, header):
+    with _csv_input(path) as (records, header_line, header):
         month_column = _column(header, header_line, month_field, "--month-column")
         amount_column = _column(header, header_line, amount_field, "--sales-column")
         plan_column = _column(header, header_line, "planned_days", required=False)
@@ -223,7 +240,7 @@ def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file, 
 
 
 def _read_planned_days(path, sales, days_open, plan_year):
-    with _monthly_csv(path) as (records, header_line, header):
+    with _csv_input(path) as (records, header_line, header):
         month_column = _column(header, header_line, "month")
         days_column = _column(header, header_line, "planned_days")
         planned_days = {}
@@ -321,13 +338,219 @@ def _write_budget(output, year, sales, series, target, benchmark, budget_year, d
         writer.writerow(row)
 
 
+def _location_column(header, line):
+    for field in ("Store ID", "Location"):
+        column = _column(header, line, field, required=False)
+        if column is not None:
+            return column
+    raise ValueError(f"line {line}, column 'Store ID': missing required header. Use Store ID or Location.")
+
+
+def _location_key(row, column, cell):
+    key = row[column]
+    if not key.strip():
+        raise ValueError(f"{cell}: missing store ID. Enter the same store ID in both files.")
+    return key
+
+
+def _location_date(value, cell, *, monthly=False):
+    value = value.strip()
+    month = _BUDGET_MONTH.fullmatch(value) if monthly else None
+    year_first = _YEAR_FIRST_DATE.fullmatch(value)
+    month_first = _MONTH_FIRST_DATE.fullmatch(value)
+    try:
+        if month:
+            return date(int(month[1]), int(month[2]), 1)
+        if year_first:
+            return date(int(year_first[1]), int(year_first[3]), int(year_first[4]))
+        if month_first:
+            return date(int(month_first[3]), int(month_first[1]), int(month_first[2]))
+    except ValueError:
+        pass
+    formats = "YYYY-MM, YYYY-MM-DD, YYYY/MM/DD, or M/D/YYYY" if monthly else "YYYY-MM-DD, YYYY/MM/DD, or M/D/YYYY"
+    raise ValueError(f"{cell}: invalid date {value!r}. Enter a valid date in {formats}.")
+
+
+def _require_location_months(values, year, key, cell, fix):
+    missing = [f"{year:04d}-{month:02d}" for month in MONTHS if month not in values]
+    if missing:
+        raise ValueError(f"{cell}: store {key!r} is missing {', '.join(missing)}. {fix}")
+
+
+def _read_location_sales(path):
+    with _csv_input(path) as (records, header_line, header):
+        location = _location_column(header, header_line)
+        day = _column(header, header_line, "Business Date")
+        amount = _column(header, header_line, "Net Sales (CAD)")
+        trading = _column(header, header_line, "Trading Day")
+        year = None
+        stores = {}
+        seen_days = set()
+        for line, row in _sized_rows(records, header):
+            key = _location_key(row, location, _cell(line, location, header[location]))
+            date_cell = _cell(line, day, header[day])
+            business_date = _location_date(row[day], date_cell)
+            year = year or business_date.year
+            if business_date.year != year:
+                raise ValueError(f"{date_cell}: expected {year:04d}. Use one POS calendar year for all stores.")
+            store_day = key, business_date
+            if store_day in seen_days:
+                raise ValueError(f"{date_cell}: duplicate date for store {key!r}. Export one row per store and date.")
+            seen_days.add(store_day)
+
+            value = _read_amount(row[amount].strip(), _cell(line, amount, header[amount]))
+            trading_day = row[trading].strip()
+            trading_cell = _cell(line, trading, header[trading])
+            if trading_day not in ("0", "1"):
+                raise ValueError(f"{trading_cell}: enter 1 for an open day or 0 for a closed day.")
+            if trading_day == "0" and value:
+                raise ValueError(f"{trading_cell}: positive net sales on a closed day. Correct sales or enter 1.")
+            sales, days_open = stores.setdefault(key, ({}, {}))
+            month = business_date.month
+            sales[month] = sales.get(month, 0) + value
+            days_open[month] = days_open.get(month, 0) + int(trading_day)
+
+        date_header = _cell(header_line, day, header[day])
+        if not stores:
+            raise ValueError(f"{date_header}: no daily sales rows. Export a calendar year of store sales.")
+        for key, (sales, _) in stores.items():
+            _require_location_months(sales, year, key, date_header, "Add daily records for each missing month.")
+            if not any(sales.values()):
+                cell = _cell(header_line, amount, header[amount])
+                raise ValueError(f"{cell}: store {key!r} has no annual sales. Use a year with positive sales.")
+    return year, stores
+
+
+def _read_location_plan(path, stores):
+    with _csv_input(path) as (records, header_line, header):
+        location = _location_column(header, header_line)
+        period = _column(header, header_line, "Budget Month")
+        days = _column(header, header_line, "Planned Open Days")
+        target = _column(header, header_line, "Annual Target (CAD)")
+        format_column = _column(header, header_line, "Restaurant Format")
+        year = None
+        plans = {}
+        for line, row in _sized_rows(records, header):
+            key_cell = _cell(line, location, header[location])
+            key = _location_key(row, location, key_cell)
+            if key not in stores:
+                raise ValueError(f"{key_cell}: no POS sales for store {key!r}. Match a store ID in the POS file.")
+            month_cell = _cell(line, period, header[period])
+            planned_date = _location_date(row[period], month_cell, monthly=True)
+            year = year or planned_date.year
+            if planned_date.year != year:
+                raise ValueError(f"{month_cell}: expected {year:04d}. Use one plan calendar year for all stores.")
+            month = planned_date.month
+            open_days = _read_days(row[days].strip(), _cell(line, days, header[days]), year, month)
+
+            target_cell = _cell(line, target, header[target])
+            target_value = row[target].strip()
+            if not target_value:
+                raise ValueError(f"{target_cell}: missing target. Enter an annual target in whole CAD dollars.")
+            amount = _read_amount(target_value, target_cell)
+            if amount % 100:
+                raise ValueError(f"{target_cell}: enter an annual target in whole CAD dollars.")
+            dollars = amount // 100
+            format_cell = _cell(line, format_column, header[format_column])
+            series = _header_name(row[format_column].replace("-", " "))
+            if series not in SERIES:
+                raise ValueError(f"{format_cell}: enter full_service or limited_service.")
+            saved_series, saved_target, planned_days = plans.setdefault(key, (series, dollars, {}))
+            if month in planned_days:
+                raise ValueError(f"{month_cell}: duplicate month for store {key!r}. Keep one row per store and month.")
+            if dollars != saved_target:
+                raise ValueError(f"{target_cell}: use the same annual target for store {key!r} on every row.")
+            if series != saved_series:
+                raise ValueError(f"{format_cell}: use the same restaurant format for store {key!r} on every row.")
+            planned_days[month] = open_days
+
+        for key, (sales, days_open) in stores.items():
+            if key not in plans:
+                cell = _cell(header_line, location, header[location])
+                raise ValueError(f"{cell}: missing plan for store {key!r}. Add 12 plan months for this store.")
+            planned_days = plans[key][2]
+            cell = _cell(header_line, period, header[period])
+            _require_location_months(planned_days, year, key, cell, "Add one plan row per missing month.")
+            _check_plan(planned_days, sales, days_open, f"{_cell(header_line, days, header[days])}, store {key!r}")
+    return year, plans
+
+
+def _location_budget_rows(history_year, stores, plan_year, plans, benchmarks):
+    for key in sorted(plans):
+        series, target, planned_days = plans[key]
+        sales, days_open = stores[key]
+        store_shares, ontario_shares, _ = _daily_budget(benchmarks[series], sales, days_open, planned_days)
+        store_budget = allocate_annual_budget(store_shares, target)
+        ontario_budget = allocate_annual_budget(ontario_shares, target)
+        for month in MONTHS:
+            basis = "Store sales per open day"
+            if not planned_days[month]:
+                basis = "Closed in plan"
+            elif not days_open[month]:
+                basis = "Ontario rate for reopening"
+            yield (key, f"{plan_year:04d}-{month:02d}", planned_days[month], store_budget[month],
+                   ontario_budget[month], store_budget[month] - ontario_budget[month], _FORMAT_NAMES[series],
+                   target, f"{history_year:04d}-{month:02d}", days_open[month], basis)
+
+
+def _write_location_budget(output, rows):
+    markdown = output.suffix.lower() == ".md"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".budget-", dir=output.parent) as scratch:
+        pending = Path(scratch) / output.name
+        with pending.open("w", encoding="utf-8" if markdown else "utf-8-sig", newline="") as stream:
+            if markdown:
+                stream.write("# Location budgets\n\n")
+                stream.write("| " + " | ".join(_LOCATION_HEADERS) + " |\n")
+                stream.write("| " + " | ".join("---" for _ in _LOCATION_HEADERS) + " |\n")
+                for row in rows:
+                    cells = [re.sub(r"([\\\x60*_\[\]|~])", r"\\\1", escape(str(value))) for value in row]
+                    cells = [re.sub(r"\r\n|\r|\n", "<br>", value) for value in cells]
+                    stream.write("| " + " | ".join(cells) + " |\n")
+            else:
+                writer = csv.writer(stream)
+                writer.writerow(_LOCATION_HEADERS)
+                writer.writerows(rows)
+        pending.replace(output)
+
+
+def _build_location_budget(sales_csv, plan, output, details):
+    try:
+        if output.resolve() in (sales_csv.resolve(), plan.resolve()):
+            raise ValueError(f"{output}: output would replace an input file. Choose a different --output path.")
+        history_year, stores = _read_location_sales(sales_csv)
+        plan_year, plans = _read_location_plan(plan, stores)
+        snapshot = Path(__file__).resolve().parents[1] / "data"
+        benchmarks = analyze(load_snapshot(snapshot).sales)
+        existed = output.exists()
+        _write_location_budget(output, _location_budget_rows(history_year, stores, plan_year, plans, benchmarks))
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+    total = sum(target for _, target, _ in plans.values())
+    count = len(stores)
+    store_label = "store" if count == 1 else "stores"
+    print(f"Split CAD {total:,} across 12 months for {count} {store_label} using sales per open day.")
+    print(f"Open {output}.", flush=True)
+    if existed:
+        print(f"Overwrote {output}. Use --output to keep separate budgets.", file=sys.stderr)
+    if details:
+        print(
+            "Ontario rates use 2022–2025 calendar days. Reopened months use Ontario rates scaled "
+            "to historical store sales. Each budget weights its rates by the planned days.",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sales_csv", type=Path, help="CSV with month and net_sales_cad columns.")
-    value_options = [
-        parser.add_argument("--series", action="append", choices=SERIES, required=True,
+    parser.add_argument("sales_csv", type=Path, help="Monthly POS sales CSV or daily POS sales with --location-plan.")
+    monthly_options = [
+        parser.add_argument("--series", action="append", choices=SERIES,
                             help="Ontario restaurant format."),
-        parser.add_argument("--annual-budget-cad", action="append", type=int, required=True,
+        parser.add_argument("--annual-budget-cad", action="append", type=int,
                             help="Target in whole CAD dollars."),
         parser.add_argument("--month-column", action="append", help="POS header for YYYY-MM or ISO month-end dates."),
         parser.add_argument("--sales-column", action="append", help="POS header for net sales before tax in CAD."),
@@ -338,9 +561,15 @@ def main(argv=None):
         parser.add_argument("--planned-days", action="append", type=Path, metavar="FILE",
                             help="Separate CSV with month and planned_days, one row per month in the plan year."),
     ]
+    location_options = [
+        parser.add_argument("--location-plan", action="append", type=Path, metavar="FILE",
+                            help="CSV with monthly opening plans, targets and formats for daily POS sales."),
+        parser.add_argument("--output", action="append", type=Path, metavar="FILE",
+                            help="Output .csv or .md for --location-plan (default: output/location-budget.csv)."),
+    ]
     parser.add_argument("--details", action="store_true", help="Explain the budget basis on standard error.")
     args = parser.parse_args(argv)
-    for option in value_options:
+    for option in monthly_options + location_options:
         values = getattr(args, option.dest)
         if values is None:
             continue
@@ -353,6 +582,20 @@ def main(argv=None):
                     f"Keep one value for {flag}."
                 )
         setattr(args, option.dest, values[-1])
+    if args.location_plan is not None:
+        for option in monthly_options:
+            if getattr(args, option.dest) is not None:
+                parser.error(f"{option.option_strings[0]} is for monthly POS sales. Remove it with --location-plan.")
+        output = args.output or Path("output/location-budget.csv")
+        if output.suffix.lower() not in (".csv", ".md"):
+            parser.error(f"{output}: use a .csv or .md file with --output.")
+        return _build_location_budget(args.sales_csv, args.location_plan, output, args.details)
+    if args.output is not None:
+        parser.error("--output requires --location-plan. Redirect standard output to save a monthly POS budget.")
+    missing = [flag for flag, value in (("--series", args.series), ("--annual-budget-cad", args.annual_budget_cad))
+               if value is None]
+    if missing:
+        parser.error(f"the following arguments are required: {', '.join(missing)}")
     if args.annual_budget_cad < 0:
         parser.error("--annual-budget-cad must be nonnegative")
     if args.plan_year is not None and not 1 <= args.plan_year <= 9999:

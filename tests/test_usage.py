@@ -66,3 +66,24 @@ def test_austin_case_runs_from_a_separate_directory(tmp_path):
     expected = case.split("```csv\n", 1)[1].split("```", 1)[0]
     assert result.stdout == expected
     assert result.stderr == ""
+
+
+def test_multi_location_example_matches_the_guide(tmp_path):
+    guide = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
+    section = guide.split("## Budget several stores\n", 1)[1].split("\n## ", 1)[0]
+    command = shlex.split(section.split("```sh\n", 1)[1].split("```", 1)[0])
+    assert command[:3] == ["python3", "-m", "data_report.pos_budget"]
+    (tmp_path / "examples").mkdir()
+    for name in (command[3], command[-1]):
+        shutil.copyfile(ROOT / name, tmp_path / name)
+    result = subprocess.run(
+        [sys.executable, "-S", *command[1:]], cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, check=True,
+    )
+
+    expected_stdout = section.split("```text\n", 1)[1].split("```", 1)[0]
+    expected_csv = section.split("```csv\n", 1)[1].split("```", 1)[0]
+    output = (tmp_path / "output/location-budget.csv").read_text(encoding="utf-8-sig")
+    assert result.stdout == expected_stdout
+    assert result.stderr == ""
+    assert output.startswith(expected_csv)

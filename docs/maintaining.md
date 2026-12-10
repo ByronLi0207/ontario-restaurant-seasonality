@@ -11,13 +11,17 @@ uv run --locked python -m data_report.pos_budget examples/pos-monthly-sales.csv 
 
 GitHub Actions tests Ubuntu with Python 3.9 through 3.13 and Windows with Python 3.12. The Ubuntu Python 3.12 run uses LibreOffice Calc to exercise the worksheet with edited inputs. The Windows run checks that the snapshot keeps its LF bytes with Git CRLF conversion enabled. A single Ubuntu Python 3.12 run checks the release on pushes and manual runs. Manual runs also check live download.
 
-To stage and compare a release locally, run the report with `--report`.
+## Stage a release
+
+Build and check the report locally with these commands.
 
 ```sh
 uv run --locked python -m data_report --report --snapshot --output-dir output/ci
 uv run --locked python scripts/package_report.py output/ci --staging-root output/staged
 uv run --locked python scripts/check_release.py output/staged
 ```
+
+Open `report-bundle.zip` in the directory printed by the package command. Attach that ZIP to the GitHub release for offline use.
 
 ## Verify the release extraction
 
