@@ -57,6 +57,10 @@ def test_tied_extrema_appear_in_cover_table_and_brief(tmp_path):
     for page in (report.pages[0], report.pages[2], summary.pages[0]):
         assert "January and February" in _text(page)
         assert "July and August" in _text(page)
+    source = "Source: Statistics Canada, Table 21-10-0019-01."
+    for number, page in enumerate(report.pages, 1):
+        assert _text(page).endswith(f"{source} {number} / 7")
+    assert _text(summary.pages[0]).endswith(f"{source} 1 / 1")
     assert [report.get_destination_page_number(item) for item in report.outline] == list(range(7))
     assert "Lowest median per-calendar-day index" in _text(report.pages[3])
     assert "Lowest median per-calendar-day index" in _text(summary.pages[0])

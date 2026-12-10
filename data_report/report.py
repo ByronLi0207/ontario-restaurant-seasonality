@@ -13,7 +13,7 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from reportlab.platypus import KeepInFrame, Paragraph, Spacer
 
@@ -33,12 +33,10 @@ TITLE = "Ontario Restaurant Sales Seasonality"
 TABLE_URL = "https://doi.org/10.25318/2110001901-eng"
 METHOD_URL = "https://www23.statcan.gc.ca/imdb/p2SV.pl?Function=getSurvey&Id=1533050"
 LICENCE_URL = "https://www.statcan.gc.ca/en/terms-conditions/open-licence"
-INK = "#172C3C"
-MUTED = "#465C6D"
-RULE = "#D4DFE7"
-PANEL = "#EFF4F8"
-BLUE = "#155F92"
-ORANGE = "#A43F1D"
+INK = "#111111"
+MUTED = "#444444"
+GREY = "#727272"
+RULE = "#C8C8C8"
 WHITE = "#FFFFFF"
 WIDTH, HEIGHT = letter
 MARGIN = 54
@@ -50,7 +48,7 @@ MONTH_NAMES = (
 )
 MONTH_ABBR = tuple(name[:3] for name in MONTH_NAMES)
 LABELS = {"full_service": "Full-service", "limited_service": "Limited-service"}
-SERIES_COLOURS = {"full_service": BLUE, "limited_service": ORANGE}
+SERIES_COLOURS = {"full_service": INK, "limited_service": GREY}
 LINE_STYLES = {"full_service": "-", "limited_service": "--"}
 Results = Mapping[str, SeriesAnalysis]
 
@@ -83,14 +81,10 @@ class Page:
         paragraph.drawOn(self.pdf, x, HEIGHT - top - height)
         return top + height
 
-    def bar(self, top, *, x=MARGIN, width=CONTENT, colour=RULE, thickness=0.7):
-        self.pdf.setStrokeColor(colors.HexColor(colour))
-        self.pdf.setLineWidth(thickness)
-        self.pdf.line(x, HEIGHT - top, x + width, HEIGHT - top)
-
-    def box(self, x, top, width, height, *, colour=PANEL):
-        self.pdf.setFillColor(colors.HexColor(colour))
-        self.pdf.rect(x, HEIGHT - top - height, width, height, stroke=0, fill=1)
+    def rule(self, top, width=CONTENT):
+        self.pdf.setStrokeColor(colors.HexColor(RULE))
+        self.pdf.setLineWidth(0.5)
+        self.pdf.line(MARGIN, HEIGHT - top, MARGIN + width, HEIGHT - top)
 
     def bookmark(self, title):
         self.pdf.bookmarkPage(title)
@@ -98,43 +92,40 @@ class Page:
 
     def header(self, section, title, deck):
         self.bookmark(section)
-        self.text(section.upper(), 43, size=9, bold=True, colour=BLUE)
-        self.bar(63)
-        bottom = self.text(title, 79, size=29, leading=32, bold=True)
-        return self.text(deck, bottom + 9, size=11.5, colour=MUTED) + 20
+        top = self.text(section, 48, size=10, colour=MUTED)
+        top = self.text(title, top + 7, size=27, leading=31, bold=True)
+        return self.text(deck, top + 8, size=11.5, colour=MUTED) + 22
 
     def footer(self, number, total):
-        self.bar(FOOTER_TOP)
-        self.text(TITLE.upper(), 749, size=8, bold=True, colour=MUTED)
+        self.rule(FOOTER_TOP)
+        self.text(TITLE, 749, size=8, colour=MUTED)
+        self.text("Source: Statistics Canada, Table 21-10-0019-01.", 749,
+                  x=270, width=250, size=8, colour=MUTED)
         self.text(f"{number} / {total}", 749, x=WIDTH - MARGIN - 24, width=28,
                   size=8, colour=MUTED)
         self.pdf.showPage()
 
-    def note(self, title, body, top, *, width=CONTENT, x=MARGIN):
-        top = self.text(title, top, x=x, width=width, size=13.5, bold=True)
-        return self.text(body, top + 4, x=x, width=width, size=11.5)
+    def note(self, title, body, top):
+        top = self.text(title, top, size=13.5)
+        return self.text(body, top + 4, size=11.5)
 
     def plot(self, image, top, *, height):
         self.pdf.drawImage(ImageReader(image), MARGIN, HEIGHT - top - height,
                            width=CONTENT, height=height)
 
     def table(self, headers, rows, widths, top):
+        table_width = sum(widths)
+        self.rule(top, table_width)
         for index, row in enumerate((headers, *rows)):
-            font = "Helvetica-Bold" if index == 0 else "Helvetica"
-            lines = max(len(simpleSplit(str(value), font, 9.5, width - 16))
-                        for value, width in zip(row, widths))
-            row_height = 12 * (lines + 1)
-            if index == 0:
-                self.box(MARGIN, top, sum(widths), row_height, colour=INK)
-            elif index % 2:
-                self.box(MARGIN, top, sum(widths), row_height)
             x = MARGIN
+            bottom = top
             for value, width in zip(row, widths):
-                self.text(str(value), top + 6, x=x + 10, width=width - 16, size=9.5,
-                          leading=12, bold=index == 0, colour=WHITE if index == 0 else INK)
+                cell_bottom = self.text(str(value), top + 6, x=x + 8, width=width - 16,
+                                        size=9.5, leading=12, bold=index == 0)
+                bottom = max(bottom, cell_bottom)
                 x += width
-            top += row_height
-        self.bar(top)
+            top = bottom + 6
+            self.rule(top, table_width)
         return top
 
     def save(self):
@@ -151,10 +142,11 @@ def _decimal(value, places=1):
 
 def _plot_frame(axis):
     axis.set_axisbelow(True)
-    axis.grid(axis="y", color=RULE, linewidth=0.7)
+    axis.grid(axis="y", color=RULE, linewidth=0.5)
     for edge in ("top", "right", "left"):
         axis.spines[edge].set_visible(False)
     axis.spines["bottom"].set_color(RULE)
+    axis.spines["bottom"].set_linewidth(0.5)
     axis.tick_params(axis="both", labelcolor=MUTED, length=0, pad=6, labelsize=9)
     axis.yaxis.label.set_color(MUTED)
 
@@ -174,18 +166,18 @@ def _profile_image(results, dest):
         ax.fill_between(MONTHS, _profile_points(profile, "minimum"),
                         _profile_points(profile, "maximum"), color=colour, alpha=0.13)
         ax.plot(MONTHS, _profile_points(profile, "median"), color=colour,
-                linestyle=LINE_STYLES[series], linewidth=2.2, marker="o",
-                markersize=3.8, label=LABELS[series])
+                linestyle=LINE_STYLES[series], linewidth=1.2, marker="o",
+                markersize=3, label=LABELS[series])
     _plot_frame(ax)
-    ax.axhline(100, color=MUTED, linestyle=":", linewidth=1.1)
+    ax.axhline(100, color=GREY, linestyle=":", linewidth=0.7)
     ax.set_xticks(MONTHS, MONTH_ABBR)
     ax.set_xlim(0.6, 12.4)
     january = results["full_service"].monthly_index[2022, 1]
-    ax.scatter(1, float(january), color=BLUE, s=18, zorder=4)
+    ax.scatter(1, float(january), color=INK, s=15, zorder=4)
     ax.annotate(f"Jan 2022 full-service index: {_decimal(january)}", xy=(1, float(january)),
-                xytext=(28, 5), textcoords="offset points", fontsize=8, color=BLUE,
+                xytext=(28, 5), textcoords="offset points", fontsize=8, color=INK,
                 bbox={"facecolor": WHITE, "edgecolor": "none", "alpha": 0.9, "pad": 2},
-                arrowprops={"arrowstyle": "-", "color": BLUE, "linewidth": 0.7})
+                arrowprops={"arrowstyle": "-", "color": INK, "linewidth": 0.6})
     fig.text(0.082, 0.92, "The seasonal sales calendar", fontsize=17, weight="bold", color=INK)
     fig.text(0.082, 0.851, "Ontario restaurants | 2022-2025", fontsize=11, color=MUTED)
     fig.text(0.082, 0.801, "Within-year monthly index (100 = same-year average month)",
@@ -214,7 +206,7 @@ def _sales_image(results):
         observations = results[series].sales
         ax.plot(dates, [observations[year, month] / 1_000_000 for year in YEARS
                         for month in MONTHS], color=SERIES_COLOURS[series],
-                linestyle=LINE_STYLES[series], linewidth=2.2, label=LABELS[series])
+                linestyle=LINE_STYLES[series], linewidth=1.2, label=LABELS[series])
     _plot_frame(ax)
     ax.xaxis.set_major_locator(mdates.YearLocator())
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
@@ -235,11 +227,11 @@ def _daily_image(results):
     for series, ax in zip(SERIES, (left, right)):
         result = results[series]
         _plot_frame(ax)
-        ax.axhline(100, color=MUTED, linestyle=":", linewidth=1)
-        ax.plot(MONTHS, _profile_points(result.monthly_profile, "median"), color=MUTED,
-                linewidth=1.7, linestyle="--", label="Monthly index")
-        ax.plot(MONTHS, _profile_points(result.daily_profile, "median"), color=SERIES_COLOURS[series],
-                linewidth=2.1, marker="o", markersize=3, label="Per-calendar-day index")
+        ax.axhline(100, color=GREY, linestyle=":", linewidth=0.7)
+        ax.plot(MONTHS, _profile_points(result.monthly_profile, "median"), color=GREY,
+                linewidth=1.1, linestyle="--", label="Monthly index")
+        ax.plot(MONTHS, _profile_points(result.daily_profile, "median"), color=INK,
+                linewidth=1.2, marker="o", markersize=3, label="Per-calendar-day index")
         tick_months = (1, 2, 4, 6, 8, 10, 12)
         ax.set_xticks(tick_months, [MONTH_ABBR[month - 1] for month in tick_months])
         ax.set_title(LABELS[series], fontsize=12, loc="center", color=INK, pad=12)
@@ -301,45 +293,36 @@ def _profile_labels(results, series):
 
 def _cover(page, results):
     page.bookmark("Overview")
-    page.text("SALES PLANNING BRIEF  /  ONTARIO", 48, size=10, bold=True, colour=BLUE)
-    page.bar(68)
-    page.box(MARGIN, 84, CONTENT, 203, colour=INK)
-    page.text("Ontario restaurant<br/>sales seasonality", 109, x=MARGIN + 26,
-              width=CONTENT - 52, size=43, leading=46, bold=True, colour=WHITE)
-    page.text("A four-year benchmark for budgeting and scheduling",
-              220, x=MARGIN + 26, width=CONTENT - 52, size=15, colour=WHITE)
-    page.text("January 2022 to December 2025", 249, x=MARGIN + 26,
-              width=CONTENT - 52, size=10, colour=WHITE)
+    top = page.text("Sales planning brief / Ontario", 52, size=11, colour=MUTED)
+    top = page.text("Ontario restaurant<br/>sales seasonality", top + 12,
+                    size=30, leading=35, bold=True)
+    top = page.text("A four-year benchmark for budgeting and scheduling",
+                    top + 9, size=14, colour=MUTED)
+    top = page.text("January 2022 to December 2025", top + 6, size=11, colour=MUTED)
 
-    page.text("How much should a typical month move the sales budget?", 313,
-              size=17, bold=True)
-    page.text("Use provincial history to flag months worth stress-testing, then size any "
-              "staffing or purchasing changes from your own sales and transaction records.",
-              344, size=12.5)
-    card_width = (CONTENT - 14) / 2
-    for pos, series in enumerate(SERIES):
+    top = page.note("How much should a typical month move the sales budget?",
+                    "Use provincial history to flag months worth stress-testing, then size any "
+                    "staffing or purchasing changes from your own sales and transaction records.",
+                    top + 36)
+    rows = []
+    for series in SERIES:
         low, high, low_value, high_value = _profile_labels(results, series)
-        x = MARGIN + pos * (card_width + 14)
-        page.box(x, 406, card_width, 132)
-        page.text(LABELS[series].upper(), 421, x=x + 14, width=card_width - 28,
-                  size=9, bold=True, colour=SERIES_COLOURS[series])
-        page.text(f"{_decimal(high_value - low_value)} index points", 443, x=x + 14,
-                  width=card_width - 28, size=24, bold=True)
         if low == high:
             value = "100" if low_value == 100 else _decimal(low_value, 2)
-            label = f"High-to-low spread.<br/>All 12 monthly median indices equal {value}."
+            extremes = f"All 12 monthly median indices equal {value}."
         else:
-            label = (f"High-to-low spread in the monthly median index<br/>"
-                     f"Low: {_ranked_months(low)} ({_decimal(low_value)})<br/>"
-                     f"High: {_ranked_months(high)} ({_decimal(high_value)})")
-        page.text(label,
-                  482, x=x + 14, width=card_width - 28, size=10, colour=MUTED)
+            extremes = (f"Low: {_ranked_months(low)} ({_decimal(low_value)})<br/>"
+                        f"High: {_ranked_months(high)} ({_decimal(high_value)})")
+        rows.append((LABELS[series], f"{_decimal(high_value - low_value)} index points", extremes))
+    top = page.text("High-to-low spread in the monthly median index", top + 23,
+                    size=12, bold=True)
+    top = page.table(("Category", "Spread", "Low and high"), rows, (133, 106, 265), top + 8)
 
     top = page.note("How to use this report",
                     "Pages 2-4 show the dollar totals, the seasonal calendar and how it changes "
                     "when months are put on a per-day basis. Page 5 walks through a budget "
                     "example. Pages 6-7 document the methods and limitations.",
-                    561)
+                    top + 29)
     top = page.text("Categories include full-service restaurants and limited-service eating places. "
                     "Sales are nominal, in current Canadian dollars.",
                     top + 14, size=10, colour=MUTED)
@@ -356,7 +339,7 @@ def _sales_page(page, results):
                       "categories in current Canadian dollars.")
     page.plot(_sales_image(results), top, height=201)
     top += 212
-    page.text(f'Figure 1. <link href="chart-data.html#figure-1" color="{BLUE}">'
+    page.text('Figure 1. <link href="chart-data.html#figure-1">'
               '<u>Read the nominal monthly sales chart data</u></link>.',
               top, size=10, colour=MUTED)
 
@@ -382,8 +365,8 @@ def _season_page(page, results, preview_path):
                       "for that calendar month across four years.")
     page.plot(preview_path, top - 13, height=261)
     top += 263
-    page.text(f'Figure 2. Bands show four-year bounds. <link href="chart-data.html#figure-2" '
-              f'color="{BLUE}"><u>Read the monthly median and range data</u></link>.',
+    page.text('Figure 2. Bands show four-year bounds. <link href="chart-data.html#figure-2">'
+              '<u>Read the monthly median and range data</u></link>.',
               top, size=10, colour=MUTED)
     rows = []
     for series in SERIES:
@@ -423,7 +406,7 @@ def _day_page(page, results):
                       "in the same year. The table reports four-year medians for both indices.")
     page.plot(_daily_image(results), top, height=188)
     top += 197
-    page.text(f'Figure 3. <link href="chart-data.html#figure-3" color="{BLUE}">'
+    page.text('Figure 3. <link href="chart-data.html#figure-3">'
               '<u>Read the monthly and daily index data for all 12 months</u></link>.',
               top, size=10, colour=MUTED)
 
@@ -478,14 +461,12 @@ def _playbook(page, results):
          f"${case.median_sales:,}", f"${case.minimum_sales:,} to ${case.maximum_sales:,}")
         for case in stress_cases(results["full_service"].monthly_profile)
     ]
-    page.box(MARGIN, top, CONTENT, 81)
-    page.text(f"Worked example using a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} monthly baseline", top + 14,
-              x=MARGIN + 16, width=CONTENT - 32, size=14, bold=True)
-    page.text("For this full-service example, multiply the baseline by the unrounded provincial "
-              "index divided by 100. Use your own monthly average to run the same check.",
-              top + 39, x=MARGIN + 16, width=CONTENT - 32, size=10.5)
+    top = page.note(f"Worked example using a CAD ${EXAMPLE_MONTHLY_BASELINE_CAD:,} monthly baseline",
+                    "For this full-service example, multiply the baseline by the unrounded provincial "
+                    "index divided by 100. Use your own monthly average to run the same check.",
+                    top)
     top = page.table(("Month", "Median index (rounded)", "Median case", "Observed-index cases"),
-                     rows, (101, 102, 109, 192), top + 99)
+                     rows, (101, 102, 109, 192), top + 14)
     top = page.text("Dollar amounts use unrounded indices and are rounded to whole dollars.",
                     top + 6, size=9.5, colour=MUTED) + 13
 
@@ -587,7 +568,7 @@ def _limitations(page, results, provenance):
                     "uses each year's complete sales history and is a retrospective benchmark.",
                     top) + 21
 
-    page.bar(top)
+    page.rule(top)
     top = page.text("Sources and provenance", top + 11, size=14, bold=True)
     sources = (
         ("Statistics Canada. Table 21-10-0019-01, Monthly survey of food services and drinking places.",
@@ -599,8 +580,8 @@ def _limitations(page, results, provenance):
          "https://news.ontario.ca/en/release/1001451/ontario-outlines-steps-to-cautiously-and-gradually-ease-public-health-measures"),
     )
     for label, url in sources:
-        top = page.text(f'<link href="{escape(url)}" color="{BLUE}">{escape(label)}</link>',
-                        top + 5, size=9.5, colour=BLUE)
+        top = page.text(f'<link href="{escape(url)}"><u>{escape(label)}</u></link>',
+                        top + 5, size=9.5, colour=MUTED)
     top = page.text(f"Data retrieved {provenance['retrieved_on']} (UTC). "
                     "Source metadata and hashes are in the generated provenance.json.",
                     top + 11, size=9.5, colour=MUTED)
@@ -610,7 +591,7 @@ def _limitations(page, results, provenance):
 
 def _brief_note(title, body):
     return [
-        _paragraph(title, size=13.5, leading=17, bold=True),
+        _paragraph(title, size=13.5, leading=17),
         Spacer(1, 2),
         _paragraph(body, size=11, leading=14),
         Spacer(1, 10),
@@ -668,25 +649,21 @@ def _brief_body(results, provenance):
         _paragraph(f"Data retrieved {provenance['retrieved_on']} (UTC).", size=9, colour=MUTED),
         Spacer(1, 7),
     ])
-    attribution = f'<link href="{TABLE_URL}" color="{BLUE}">{ATTRIBUTION}</link>'
+    attribution = f'<link href="{TABLE_URL}">{ATTRIBUTION}</link>'
     content.append(_paragraph(attribution, size=9, leading=11, colour=MUTED))
     return content
 
 
 def _write_summary(results, provenance, destination):
     page = Page(destination, f"{TITLE} - One-page brief")
-    page.text("ONE-PAGE BRIEF  /  ONTARIO RESTAURANTS", 47, size=10, bold=True, colour=BLUE)
-    page.bar(66)
-    top = page.text("Plan for the sales calendar", 83, size=35, leading=40, bold=True)
+    top = page.text("One-page brief / Ontario restaurants", 52, size=11, colour=MUTED)
+    top = page.text("Plan for the sales calendar", top + 12, size=30, leading=35, bold=True)
     top = page.text("A benchmark for independent restaurant operators | 2022-2025",
-                    top + 5, size=13, colour=MUTED) + 13
-    page.box(MARGIN, top, CONTENT, 61, colour=INK)
-    page.text("Use your own sales to start the budget.", top + 11,
-              x=MARGIN + 17, width=CONTENT - 34, size=15, bold=True, colour=WHITE)
-    page.text("Use the provincial pattern to choose months worth testing against store records.",
-              top + 35, x=MARGIN + 17, width=CONTENT - 34, size=11.5, colour=WHITE)
+                    top + 9, size=13, colour=MUTED)
+    top = page.note("Use your own sales to start the budget.",
+                    "Use the provincial pattern to choose months worth testing against store records.",
+                    top + 27) + 22
 
-    top += 76
     max_height = FOOTER_TOP - top - 12
     body = KeepInFrame(CONTENT, max_height, _brief_body(results, provenance), mode="shrink")
     _, height = body.wrapOn(page.pdf, CONTENT, max_height)
