@@ -49,7 +49,7 @@ Prior-year sales shares had lower mean monthly error than the seasonal median in
 | Try a real restaurant's beverage receipts | `python3 -m data_report.pos_budget examples/austin-2025-cad.csv --series full_service --annual-budget-cad 3549006` | [Austin receipts case](docs/case-austin-receipts.md) |
 | Build the report from bundled data | `uv run --locked python -m data_report --report --snapshot` | [Read or rebuild the report](docs/usage.md#read-or-rebuild-the-report) |
 
-For a separate opening schedule, [create both sample CSVs and run the example](docs/usage.md#make-a-separate-opening-schedule).
+For a separate opening schedule, [run the example with both bundled CSVs](docs/usage.md#make-a-separate-opening-schedule).
 
 Read the [one-page summary](examples/summary.pdf), the [full report](examples/ontario-restaurant-seasonality.pdf),
 or the [chart data](examples/chart-data.md).
@@ -57,10 +57,9 @@ or the [chart data](examples/chart-data.md).
 ## Input format
 
 - Enter the annual target in whole Canadian dollars.
-- Use a comma-delimited UTF-8 POS file with one row for each month of a calendar year.
-- Use `month` in `YYYY-MM` format and `net_sales_cad` for sales before tax.
+- For one store, use `month` in `YYYY-MM` format and `net_sales_cad` for sales before tax.
 - Keep at most two decimal places in sales amounts and quote amounts that contain commas.
-- For a schedule-based budget, supply `days_open` and optionally `planned_days`.
+- For one store with an opening schedule, supply `days_open` and optionally `planned_days`.
 
 ## Data and limits
 

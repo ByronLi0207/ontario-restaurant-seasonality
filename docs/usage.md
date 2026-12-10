@@ -16,7 +16,7 @@ Use `--details` to see the benchmark source and retrieval date.
 
 ## Write a store budget from POS sales
 
-Save a comma-delimited UTF-8 CSV with headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Total transactions by month and supply one row for each of the 12 months of a calendar year. Quote amounts that contain commas. The year's sales must be positive.
+Use a comma-delimited UTF-8 POS file with one row for each month of a calendar year. Total transactions by month. Use headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Quote amounts that contain commas. The year's sales must be positive.
 
 The month column can also use ISO month-end dates such as `2025-01-31` or midnight timestamps such as `2025-01-31T00:00:00.000`. The same formats work in a separate opening schedule. Run the command from the checkout using the path to your CSV.
 
@@ -97,19 +97,27 @@ python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-pla
 ```text
 Split CAD 1,875,000 across 12 months for 2 stores using sales per open day.
 Open output/location-budget.csv.
+Open output/location-budget-annual.csv.
 ```
 
-The first two rows show store `NL-017`. It plans to open for 16 days in February during renovations.
+The first two monthly rows show store `NL-017`. It plans to open for 16 days in February during renovations. `Store minus Ontario (CAD)` is the store budget minus the Ontario budget.
 
 ```csv
-Store ID,Budget month,Planned open days,Store budget (CAD),Ontario budget (CAD),Difference (CAD),Restaurant format,Annual target (CAD),Sales history month,Historical open days,Budget basis
-NL-017,2027-01,27,86876,74254,12622,Full service,1050000,2025-01,3,Store sales per open day
-NL-017,2027-02,16,45164,47877,-2713,Full service,1050000,2025-02,2,Store sales per open day
+Store ID,Budget month,Planned open days,Store budget (CAD),Ontario budget (CAD),Store minus Ontario (CAD),Restaurant format,Sales history month,Historical open days,Budget basis
+NL-017,2027-01,27,86876,74254,12622,Full service,2025-01,3,Store sales per open day
+NL-017,2027-02,16,45164,47877,-2713,Full service,2025-02,2,Store sales per open day
 ```
 
-Both budget columns add up to each store's annual target in whole Canadian dollars. The difference is the store budget minus the Ontario budget. Both budgets use the planned open days. If a store reopens after a full month of historical closure, the store budget uses an Ontario-based rate for that month. A rerun recalculates all 12 months.
+The annual CSV lists each store's target once, alongside the sums of both monthly budget columns.
 
-Use `--output output/location-budget.md` for a Markdown table or `--output budgets.csv` to choose another CSV path. If your IDs have leading zeroes, set `Store ID` to Text before loading. See the [Excel CSV import steps](https://support.microsoft.com/en-us/excel/keeping-leading-zeros-and-large-numbers).
+```csv
+Store ID,Annual target (CAD),Store budget (CAD),Ontario budget (CAD)
+NL-017,1050000,1050000,1050000
+```
+
+Both budgets use the planned open days. If a store reopens after a full month of historical closure, the store budget uses an Ontario-based rate for that month. A rerun recalculates all 12 months.
+
+Use `--output budgets.csv` to save the monthly CSV as `budgets.csv` and the annual CSV alongside it as `budgets-annual.csv`. If your IDs have leading zeroes, set `Store ID` to Text before loading. See the [Excel CSV import steps](https://support.microsoft.com/en-us/excel/keeping-leading-zeros-and-large-numbers).
 
 ## Read or rebuild the report
 

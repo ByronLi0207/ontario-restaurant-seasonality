@@ -42,7 +42,7 @@ BUNDLE_NAME = "report-bundle.zip"
 
 
 def read_csv_rows(path):
-    with path.open(encoding="utf-8", newline="") as file:
+    with path.open(encoding="utf-8-sig", newline="") as file:
         return list(csv.DictReader(file))
 
 

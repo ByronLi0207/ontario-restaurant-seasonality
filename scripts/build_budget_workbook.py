@@ -37,7 +37,7 @@ def _tag(name):
 def benchmark_cells(source_dir):
     """Map the published profile and retrieval date to workbook source cells."""
     source_dir = release_directory(source_dir)
-    with (source_dir / "seasonal-profile.csv").open(encoding="utf-8", newline="") as file:
+    with (source_dir / "seasonal-profile.csv").open(encoding="utf-8-sig", newline="") as file:
         rows = {(row["month"], row["series"]): row for row in csv.DictReader(file)}
     provenance = json.loads((source_dir / "provenance.json").read_text(encoding="utf-8"))
     cells = {

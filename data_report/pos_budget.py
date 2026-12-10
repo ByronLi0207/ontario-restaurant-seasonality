@@ -8,8 +8,8 @@ from calendar import monthrange
 from contextlib import contextmanager
 from datetime import date
 from fractions import Fraction
-from html import escape
 from pathlib import Path
+from shutil import copy2
 from tempfile import TemporaryDirectory
 
 from .analysis import MONTHS, SERIES, analyze
@@ -27,9 +27,10 @@ _MONTH_FIRST_DATE = re.compile(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})")
 _BUDGET_MONTH = re.compile(r"([0-9]{4})-(0[1-9]|1[0-2])")
 _LOCATION_HEADERS = (
     "Store ID", "Budget month", "Planned open days", "Store budget (CAD)", "Ontario budget (CAD)",
-    "Difference (CAD)", "Restaurant format", "Annual target (CAD)", "Sales history month",
+    "Store minus Ontario (CAD)", "Restaurant format", "Sales history month",
     "Historical open days", "Budget basis",
 )
+_LOCATION_ANNUAL_HEADERS = ("Store ID", "Annual target (CAD)", "Store budget (CAD)", "Ontario budget (CAD)")
 _FORMAT_NAMES = {"full_service": "Full service", "limited_service": "Limited service"}
 
 
@@ -482,48 +483,76 @@ def _location_budget_rows(history_year, stores, plan_year, plans, benchmarks):
         store_shares, ontario_shares, _ = _daily_budget(benchmarks[series], sales, days_open, planned_days)
         store_budget = allocate_annual_budget(store_shares, target)
         ontario_budget = allocate_annual_budget(ontario_shares, target)
+        monthly_rows = []
         for month in MONTHS:
             basis = "Store sales per open day"
             if not planned_days[month]:
                 basis = "Closed in plan"
             elif not days_open[month]:
                 basis = "Ontario rate for reopening"
-            yield (key, f"{plan_year:04d}-{month:02d}", planned_days[month], store_budget[month],
-                   ontario_budget[month], store_budget[month] - ontario_budget[month], _FORMAT_NAMES[series],
-                   target, f"{history_year:04d}-{month:02d}", days_open[month], basis)
+            monthly_rows.append((
+                key, f"{plan_year:04d}-{month:02d}", planned_days[month], store_budget[month],
+                ontario_budget[month], store_budget[month] - ontario_budget[month], _FORMAT_NAMES[series],
+                f"{history_year:04d}-{month:02d}", days_open[month], basis,
+            ))
+        annual_row = key, target, sum(store_budget.values()), sum(ontario_budget.values())
+        yield monthly_rows, annual_row
 
 
-def _write_location_budget(output, rows):
-    markdown = output.suffix.lower() == ".md"
+def _write_location_budget(output, annual_output, store_rows):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".budget-", dir=output.parent) as scratch:
-        pending = Path(scratch) / output.name
-        with pending.open("w", encoding="utf-8" if markdown else "utf-8-sig", newline="") as stream:
-            if markdown:
-                stream.write("# Location budgets\n\n")
-                stream.write("| " + " | ".join(_LOCATION_HEADERS) + " |\n")
-                stream.write("| " + " | ".join("---" for _ in _LOCATION_HEADERS) + " |\n")
-                for row in rows:
-                    cells = [re.sub(r"([\\\x60*_\[\]|~])", r"\\\1", escape(str(value))) for value in row]
-                    cells = [re.sub(r"\r\n|\r|\n", "<br>", value) for value in cells]
-                    stream.write("| " + " | ".join(cells) + " |\n")
-            else:
-                writer = csv.writer(stream)
-                writer.writerow(_LOCATION_HEADERS)
-                writer.writerows(rows)
-        pending.replace(output)
+        pending_monthly = Path(scratch) / output.name
+        pending_annual = Path(scratch) / annual_output.name
+        with pending_monthly.open("w", encoding="utf-8-sig", newline="") as monthly_stream, \
+                pending_annual.open("w", encoding="utf-8-sig", newline="") as annual_stream:
+            monthly_writer = csv.writer(monthly_stream)
+            annual_writer = csv.writer(annual_stream)
+            monthly_writer.writerow(_LOCATION_HEADERS)
+            annual_writer.writerow(_LOCATION_ANNUAL_HEADERS)
+            for monthly_rows, annual_row in store_rows:
+                monthly_writer.writerows(monthly_rows)
+                annual_writer.writerow(annual_row)
+
+        lock = output.parent / ".location-budget-lock"
+        try:
+            lock.mkdir()
+        except FileExistsError as error:
+            raise ValueError(f"{output.parent}: another budget is being saved here. Try again.") from error
+        try:
+            overwritten = [path for path in (output, annual_output) if path.exists() or path.is_symlink()]
+            previous_annual = pending_annual.with_suffix(".bak")
+            if annual_output in overwritten:
+                copy2(annual_output, previous_annual, follow_symlinks=False)
+            pending_annual.replace(annual_output)
+            try:
+                pending_monthly.replace(output)
+            except OSError:
+                if annual_output in overwritten:
+                    previous_annual.replace(annual_output)
+                else:
+                    annual_output.unlink()
+                raise
+        finally:
+            lock.rmdir()
+        return overwritten
 
 
 def _build_location_budget(sales_csv, plan, output, details):
+    annual_output = output.with_name(f"{output.stem}-annual.csv")
     try:
-        if output.resolve() in (sales_csv.resolve(), plan.resolve()):
-            raise ValueError(f"{output}: output would replace an input file. Choose a different --output path.")
+        inputs = sales_csv.resolve(), plan.resolve()
+        for path in (output, annual_output):
+            if path.resolve() in inputs:
+                raise ValueError(f"{path}: output would replace an input file. Choose a different --output path.")
+            if path.is_dir():
+                raise ValueError(f"{path}: output path is a directory. Choose a different --output path.")
         history_year, stores = _read_location_sales(sales_csv)
         plan_year, plans = _read_location_plan(plan, stores)
         snapshot = Path(__file__).resolve().parents[1] / "data"
         benchmarks = analyze(load_snapshot(snapshot).sales)
-        existed = output.exists()
-        _write_location_budget(output, _location_budget_rows(history_year, stores, plan_year, plans, benchmarks))
+        rows = _location_budget_rows(history_year, stores, plan_year, plans, benchmarks)
+        overwritten = _write_location_budget(output, annual_output, rows)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
@@ -532,9 +561,10 @@ def _build_location_budget(sales_csv, plan, output, details):
     count = len(stores)
     store_label = "store" if count == 1 else "stores"
     print(f"Split CAD {total:,} across 12 months for {count} {store_label} using sales per open day.")
-    print(f"Open {output}.", flush=True)
-    if existed:
-        print(f"Overwrote {output}. Use --output to keep separate budgets.", file=sys.stderr)
+    print(f"Open {output}.")
+    print(f"Open {annual_output}.", flush=True)
+    if overwritten:
+        print(f"Overwrote {', '.join(map(str, overwritten))}. Use --output to keep separate budgets.", file=sys.stderr)
     if details:
         print(
             "Ontario rates use 2022–2025 calendar days. Reopened months use Ontario rates scaled "
@@ -565,7 +595,8 @@ def main(argv=None):
         parser.add_argument("--location-plan", action="append", type=Path, metavar="FILE",
                             help="CSV with monthly opening plans, targets and formats for daily POS sales."),
         parser.add_argument("--output", action="append", type=Path, metavar="FILE",
-                            help="Output .csv or .md for --location-plan (default: output/location-budget.csv)."),
+                            help="Monthly CSV path for --location-plan (default: output/location-budget.csv). "
+                                 "The annual check adds -annual to the file name."),
     ]
     parser.add_argument("--details", action="store_true", help="Explain the budget basis on standard error.")
     args = parser.parse_args(argv)
@@ -587,8 +618,8 @@ def main(argv=None):
             if getattr(args, option.dest) is not None:
                 parser.error(f"{option.option_strings[0]} is for monthly POS sales. Remove it with --location-plan.")
         output = args.output or Path("output/location-budget.csv")
-        if output.suffix.lower() not in (".csv", ".md"):
-            parser.error(f"{output}: use a .csv or .md file with --output.")
+        if output.suffix.lower() != ".csv":
+            parser.error(f"{output}: use a .csv file with --output.")
         return _build_location_budget(args.sales_csv, args.location_plan, output, args.details)
     if args.output is not None:
         parser.error("--output requires --location-plan. Redirect standard output to save a monthly POS budget.")

@@ -1,4 +1,5 @@
 import csv
+from codecs import BOM_UTF8
 from fractions import Fraction
 from pathlib import Path
 from shutil import copyfile
@@ -88,6 +89,14 @@ def office_recalculation(libreoffice, tmp_path):
         return {path.stem: _values(output / path.name) for path in inputs}
 
     return recalculate
+
+
+def test_workbook_benchmark_accepts_utf8_bom_in_csv(tmp_path):
+    name = "seasonal-profile.csv"
+    (tmp_path / name).write_bytes(BOM_UTF8 + (EXAMPLES / name).read_bytes())
+    copyfile(EXAMPLES / "provenance.json", tmp_path / "provenance.json")
+
+    assert benchmark_cells(tmp_path) == benchmark_cells(EXAMPLES)
 
 
 def test_workbook_matches_published_benchmark_and_default_budget():

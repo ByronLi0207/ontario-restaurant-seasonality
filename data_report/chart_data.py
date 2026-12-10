@@ -24,7 +24,7 @@ class _Chart:
 
 
 def _rows(path, period_column):
-    with path.open(encoding="utf-8", newline="") as file:
+    with path.open(encoding="utf-8-sig", newline="") as file:
         return {
             (row[period_column], row["series"]): row
             for row in csv.DictReader(file)

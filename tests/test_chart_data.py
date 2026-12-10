@@ -1,4 +1,5 @@
 import json
+from codecs import BOM_UTF8
 from pathlib import Path
 from shutil import copyfile
 
@@ -33,3 +34,11 @@ def test_chart_html_escapes_text_from_generation(tmp_path):
 
     assert "&lt;img src=&quot;unexpected&quot;&gt;" in html
     assert "<img" not in html
+
+
+def test_chart_html_accepts_utf8_bom_in_csv(tmp_path):
+    for name in ("monthly-sales.csv", "seasonal-profile.csv"):
+        (tmp_path / name).write_bytes(BOM_UTF8 + (EXAMPLES / name).read_bytes())
+    copyfile(EXAMPLES / "provenance.json", tmp_path / "provenance.json")
+
+    assert render_chart_html(tmp_path) == render_chart_html(EXAMPLES)

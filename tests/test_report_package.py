@@ -1,5 +1,6 @@
 import json
 import re
+from codecs import BOM_UTF8
 from io import BytesIO
 from pathlib import Path
 from shutil import copyfile
@@ -135,3 +136,11 @@ def test_staged_bundle_matches_the_published_examples(generation, tmp_path):
         assert archive.read("normalized-sales.csv") == (
             ROOT / "data/ontario_restaurant_sales_2022_2025.csv"
         ).read_bytes()
+
+
+def test_report_markdown_accepts_utf8_bom_in_csv(tmp_path):
+    name = "monthly-sales.csv"
+    (tmp_path / name).write_bytes(BOM_UTF8 + (EXAMPLES / name).read_bytes())
+    copyfile(EXAMPLES / "provenance.json", tmp_path / "provenance.json")
+
+    assert render_report_markdown(tmp_path) == render_report_markdown(EXAMPLES)

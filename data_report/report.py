@@ -178,7 +178,7 @@ def _profile_image(results, dest):
                 xytext=(28, 5), textcoords="offset points", fontsize=8, color=INK,
                 bbox={"facecolor": WHITE, "edgecolor": "none", "alpha": 0.9, "pad": 2},
                 arrowprops={"arrowstyle": "-", "color": INK, "linewidth": 0.6})
-    fig.text(0.082, 0.92, "The seasonal sales calendar", fontsize=17, weight="bold", color=INK)
+    fig.text(0.082, 0.92, "Monthly sales index", fontsize=17, weight="bold", color=INK)
     fig.text(0.082, 0.851, "Ontario restaurants | 2022-2025", fontsize=11, color=MUTED)
     fig.text(0.082, 0.801, "Within-year monthly index (100 = same-year average month)",
              fontsize=10, color=MUTED)

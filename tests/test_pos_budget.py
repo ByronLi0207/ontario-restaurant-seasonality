@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from data_report import pos_budget
+
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples/pos-monthly-sales.csv"
@@ -546,7 +548,7 @@ def _run_location_budget(directory, source=LOCATION_SALES, plan=LOCATION_PLAN, o
     )
 
 
-def test_location_budget_matches_independent_calculation_and_markdown(tmp_path):
+def test_location_budget_matches_independent_calculation_and_annual_check(tmp_path):
     months = range(1, 13)
     stores = {
         "00107": ("full_service", "Full service", 540_000, [27, 16, 0, 26, 27, 28, 27, 26, 24, 25, 28, 26]),
@@ -578,18 +580,25 @@ def test_location_budget_matches_independent_calculation_and_markdown(tmp_path):
     assert result.stdout.splitlines() == [
         "Split CAD 860,000 across 12 months for 2 stores using sales per open day.",
         f"Open {Path('output/location-budget.csv')}.",
+        f"Open {Path('output/location-budget-annual.csv')}.",
     ]
     assert "Reopened months use Ontario rates" in result.stderr
     output = tmp_path / "output/location-budget.csv"
+    annual_output = tmp_path / "output/location-budget-annual.csv"
     assert output.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert annual_output.read_bytes().startswith(b"\xef\xbb\xbf")
     with output.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.reader(stream))
+    with annual_output.open(encoding="utf-8-sig", newline="") as stream:
+        annual_rows = list(csv.reader(stream))
     assert rows[0] == [
         "Store ID", "Budget month", "Planned open days", "Store budget (CAD)", "Ontario budget (CAD)",
-        "Difference (CAD)", "Restaurant format", "Annual target (CAD)", "Sales history month",
-        "Historical open days", "Budget basis",
+        "Store minus Ontario (CAD)", "Restaurant format", "Sales history month", "Historical open days",
+        "Budget basis",
     ]
+    assert annual_rows[0] == ["Store ID", "Annual target (CAD)", "Store budget (CAD)", "Ontario budget (CAD)"]
     assert len(rows) == 25
+    assert len(annual_rows) == 3
     for index, (key, (series, name, target, planned)) in enumerate(stores.items()):
         sales = [sum(amounts) for amounts in history[key]]
         actual_days = [sum(cents > 0 for cents in amounts) for amounts in history[key]]
@@ -612,17 +621,20 @@ def test_location_budget_matches_independent_calculation_and_markdown(tmp_path):
             }.get((key, month), "Store sales per open day")
             assert row == [key, f"2027-{month:02d}", str(planned[position]),
                            str(store_amount), str(ontario_amount), str(store_amount - ontario_amount),
-                           name, str(target), f"2025-{month:02d}", str(actual_days[position]), basis]
-        assert [sum(int(row[column]) for row in store_rows) for column in (3, 4, 5)] == [target, target, 0]
+                           name, f"2025-{month:02d}", str(actual_days[position]), basis]
+        store_total, ontario_total, difference = [
+            sum(int(row[column]) for row in store_rows) for column in (3, 4, 5)
+        ]
+        assert (store_total, ontario_total, difference) == (target, target, 0)
+        assert annual_rows[index + 1] == [key, str(target), str(store_total), str(ontario_total)]
 
-    markdown = tmp_path / "location-budget.md"
-    result = _run_location_budget(tmp_path, source, plan, options=("--output", str(markdown)))
+    custom = tmp_path / "separate plan" / "budget.csv"
+    custom_annual = custom.with_name("budget-annual.csv")
+    result = _run_location_budget(tmp_path, source, plan, options=("--output", str(custom)))
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines()[-1] == f"Open {markdown}."
-    header, separator, *body = markdown.read_text(encoding="utf-8").splitlines()[2:]
-    assert header == "| " + " | ".join(rows[0]) + " |"
-    assert separator == "| " + " | ".join(["---"] * len(rows[0])) + " |"
-    assert body == ["| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |" for row in rows[1:]]
+    assert result.stdout.splitlines()[1:] == [f"Open {custom}.", f"Open {custom_annual}."]
+    assert custom.read_bytes() == output.read_bytes()
+    assert custom_annual.read_bytes() == annual_output.read_bytes()
 
 
 @pytest.mark.parametrize(("record", "detail", "hint"), [
@@ -661,21 +673,26 @@ def test_location_budget_keeps_existing_output_on_plan_error(tmp_path, column, v
     with plan.open("w", encoding="utf-8", newline="") as stream:
         csv.writer(stream).writerows(rows)
     output = tmp_path / "budget.csv"
+    annual_output = tmp_path / "budget-annual.csv"
     original = b"previous budget\r\n"
+    original_annual = b"previous annual budget\r\n"
     output.write_bytes(original)
+    annual_output.write_bytes(original_annual)
 
     result = _run_location_budget(tmp_path, plan=plan, options=("--output", str(output)))
 
     assert result.returncode == 1
     assert result.stdout == ""
     assert output.read_bytes() == original
+    assert annual_output.read_bytes() == original_annual
     for message in (str(plan), f"line {len(rows)}, column {column + 1} ({rows[0][column]!r})", hint):
         assert message in result.stderr
 
 
 @pytest.mark.parametrize(("options", "hint"), [
     (("--series", "limited_service"), "Remove it with --location-plan"),
-    (("--output", "location-budget.xlsx"), "use a .csv or .md file"),
+    (("--output", "location-budget.xlsx"), "use a .csv file"),
+    (("--output", "location-budget.md"), "use a .csv file"),
     (("--output", "first.csv", "--output", "second.csv"), "conflicting values for --output"),
 ])
 def test_location_budget_rejects_invalid_option_combinations(tmp_path, options, hint):
@@ -686,12 +703,46 @@ def test_location_budget_rejects_invalid_option_combinations(tmp_path, options, 
     assert not list(tmp_path.iterdir())
 
 
-def test_location_budget_rejects_an_output_that_would_replace_input(tmp_path):
-    source = tmp_path / "daily.csv"
+@pytest.mark.parametrize("input_name", ["budget.csv", "budget-annual.csv"])
+def test_location_budget_rejects_an_output_that_would_replace_input(tmp_path, input_name):
+    source = tmp_path / input_name
     original = LOCATION_SALES.read_bytes()
     source.write_bytes(original)
-    result = _run_location_budget(tmp_path, source, options=("--output", str(source)))
+    output = tmp_path / "budget.csv"
+    result = _run_location_budget(tmp_path, source, options=("--output", str(output)))
     assert result.returncode == 1
     assert result.stdout == ""
     assert "output would replace an input file" in result.stderr
     assert source.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [source]
+
+
+@pytest.mark.parametrize("existing_budget", [False, True])
+def test_location_budget_preserves_both_files_when_monthly_replace_fails(
+    tmp_path, monkeypatch, capsys, existing_budget,
+):
+    monthly = tmp_path / "budget.csv"
+    annual = tmp_path / "budget-annual.csv"
+    if existing_budget:
+        monthly.write_bytes(b"previous monthly budget")
+        annual.write_bytes(b"previous annual budget")
+
+    replace = Path.replace
+
+    def fail_monthly_replace(path, destination):
+        if destination == monthly:
+            raise PermissionError("Monthly file is open in another application.")
+        return replace(path, destination)
+
+    monkeypatch.setattr(Path, "replace", fail_monthly_replace)
+    assert pos_budget.main([
+        str(LOCATION_SALES), "--location-plan", str(LOCATION_PLAN), "--output", str(monthly),
+    ]) == 1
+    result = capsys.readouterr()
+    assert result.out == ""
+    assert "Monthly file is open" in result.err
+    if existing_budget:
+        assert monthly.read_bytes() == b"previous monthly budget"
+        assert annual.read_bytes() == b"previous annual budget"
+    else:
+        assert not list(tmp_path.iterdir())
