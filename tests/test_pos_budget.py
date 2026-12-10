@@ -2,6 +2,7 @@ import csv
 import os
 import subprocess
 import sys
+from calendar import monthrange
 from decimal import Decimal
 from fractions import Fraction
 from itertools import combinations
@@ -16,11 +17,12 @@ SNAPSHOT = ROOT / "data/ontario_restaurant_sales_2022_2025.csv"
 BUDGET = 960_000
 
 
-def _run_budget(directory, source, series="full_service", annual_budget=BUDGET):
+def _run_budget(directory, source, series="full_service", annual_budget=BUDGET, options=()):
     return subprocess.run(
         [
             sys.executable, "-m", "data_report.pos_budget", str(source),
             "--series", series, "--annual-budget-cad", str(annual_budget),
+            *options,
         ],
         cwd=directory,
         env=dict(os.environ, PYTHONPATH=str(ROOT)),
@@ -230,3 +232,192 @@ def test_pos_budget_breaks_whole_dollar_ties_by_month(tmp_path):
     assert result.returncode == 0, result.stderr
     rows = list(csv.DictReader(result.stdout.splitlines()))
     assert [int(row["store_budget_cad"]) for row in rows] == [2] + [1] * 11
+
+
+def test_pos_budget_maps_dirty_export_headers_without_days(tmp_path):
+    source = tmp_path / "monthly-export.csv"
+    lines = ["", " Location , Net SALEs , REPORT Month ", ", ,", 'Downtown,"$1,200.50",2025-01']
+    lines.extend(f"Downtown,1050,2025-{month:02d}" for month in range(2, 13))
+    source.write_bytes(("\ufeff" + "\r\n".join(lines) + "\r\n").encode("utf-8"))
+
+    result = _run_budget(tmp_path, source, options=(
+        "--month-column", "report month", "--sales-column", "net sales",
+    ))
+    assert result.returncode == 0, result.stderr
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert len(rows) == 12
+    january = rows[0]
+    assert january["source_month"] == january["budget_month"] == "2025-01"
+    assert january["net_sales_cad"] == "1200.50"
+    assert january["series"] == "full_service"
+    assert january["basis"] == "monthly_sales"
+    assert int(january["budget_gap_cad"]) == (
+        int(january["store_budget_cad"]) - int(january["ontario_budget_cad"])
+    )
+    assert "monthly sales" in result.stderr
+
+
+def _independent_ontario_daily_rates():
+    monthly_sales = {}
+    with SNAPSHOT.open(encoding="utf-8", newline="") as stream:
+        for record in csv.DictReader(stream):
+            if record["series"] == "full_service":
+                year, month = map(int, record["reference_month"].split("-"))
+                monthly_sales.setdefault(year, {})[month] = int(record["receipts_cad_thousands"])
+
+    scaled_rates = [[] for _ in range(12)]
+    for year, sales in monthly_sales.items():
+        month_lengths = [monthrange(year, month)[1] for month in range(1, 13)]
+        yearly_daily_mean = Fraction(sum(sales.values()), sum(month_lengths))
+        for month, month_length in enumerate(month_lengths, start=1):
+            scaled_rates[month - 1].append(Fraction(sales[month], month_length) / yearly_daily_mean)
+    return [sum(sorted(month_rates)[1:3]) / 2 for month_rates in scaled_rates]
+
+
+def test_pos_budget_day_plan_matches_independent_rates_and_whole_dollar_allocation(tmp_path):
+    sales = [Decimal(value) for value in (
+        "15000.60", "0", "39500", "43000.50", "51000", "53900",
+        "61801", "58999", "47000", "45900", "0", "56000",
+    )]
+    actual_days = [20, 0, 25, 26, 27, 28, 30, 29, 25, 24, 0, 25]
+    planned_days = [22, 29, 26, 26, 27, 28, 27, 26, 24, 0, 0, 24]
+    source = tmp_path / "receipts.csv"
+    source.write_text("month,net_sales_cad, Trading Days \n" + "".join(
+        f'2023-{month:02d},"{amount:,.2f}",{days}\n'
+        for month, (amount, days) in enumerate(zip(sales, actual_days), start=1)
+    ), encoding="utf-8")
+    plan = tmp_path / "schedule.csv"
+    plan_lines = [" PLANNED Days , Branch , Month ", ""] + [
+        f"{days},Downtown,2024-{month:02d}" for month, days in enumerate(planned_days, start=1)
+    ]
+    plan.write_bytes(("\ufeff" + "\r\n".join(plan_lines) + "\r\n").encode("utf-8"))
+
+    options = ("--days-open-column", "trading days", "--planned-days", str(plan))
+    result = _run_budget(tmp_path, source, options=options)
+    detail = _run_budget(tmp_path, source, options=(*options, "--details"))
+    assert result.returncode == detail.returncode == 0, (result.stderr, detail.stderr)
+    assert "sales per open day" in result.stderr
+    assert "calendar days" in detail.stderr
+    assert detail.stdout == result.stdout
+    assert len(detail.stderr.splitlines()) > len(result.stderr.splitlines())
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert len(rows) == 12
+
+    province_rates = _independent_ontario_daily_rates()
+    expected_on_historical_schedule = sum(rate * days for rate, days in zip(province_rates, actual_days))
+    province_scale = Fraction(sum(sales)) / expected_on_historical_schedule
+    store_rates = [
+        Fraction(amount) / days if days else province_rate * province_scale
+        for amount, days, province_rate in zip(sales, actual_days, province_rates)
+    ]
+    for rates, column in ((store_rates, "store_budget_cad"), (province_rates, "ontario_budget_cad")):
+        quotas = [rate * days for rate, days in zip(rates, planned_days)]
+        expected = _min_error_allocation([quota / sum(quotas) for quota in quotas], BUDGET)
+        assert [int(row[column]) for row in rows] == expected
+        assert sum(int(row[column]) for row in rows) == BUDGET
+
+    assert [row["budget_month"] for row in rows] == [f"2024-{month:02d}" for month in range(1, 13)]
+    assert [int(row["days_open"]) for row in rows] == actual_days
+    assert [int(row["planned_days"]) for row in rows] == planned_days
+    assert rows[0]["basis"] == "sales_per_open_day"
+    assert Decimal(rows[0]["store_sales_per_open_day_cad"]) == Decimal("750.03")
+    for row in rows:
+        assert int(row["budget_gap_cad"]) == int(row["store_budget_cad"]) - int(row["ontario_budget_cad"])
+    for rates, column in ((store_rates, "store_daily_index"), (province_rates, "ontario_daily_index")):
+        mean_rate = sum(rate * days for rate, days in zip(rates, actual_days)) / sum(actual_days)
+        expected_january = 100 * float(rates[0] / mean_rate)
+        assert float(rows[0][column]) == pytest.approx(expected_january, abs=0.005)
+
+    february, october, november = rows[1], rows[9], rows[10]
+    assert february["status"] == "historical_closed|ontario_fallback"
+    assert february["store_sales_per_open_day_cad"] == february["store_daily_index"] == ""
+    assert float(february["budget_basis_cad_per_day"]) == pytest.approx(float(store_rates[1]), abs=0.005)
+    assert int(february["store_budget_cad"]) > 0
+    assert october["status"] == "planned_closed"
+    assert november["status"] == "historical_closed|planned_closed"
+    for row in (october, november):
+        assert row["store_budget_cad"] == row["ontario_budget_cad"] == "0"
+
+
+@pytest.mark.parametrize("inline", [False, True], ids=["repeat-schedule", "inline-plan"])
+def test_pos_budget_autodetects_day_columns(tmp_path, inline):
+    source = tmp_path / "sales.csv"
+    header = "month,net_sales_cad, DAYS Open " + (", Planned Days " if inline else "")
+    source.write_text(header + "\n" + "".join(
+        f"2023-{month:02d},1000,15" + (",29" if inline else "") + "\n"
+        for month in range(1, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source)
+    assert result.returncode == 0, result.stderr
+    february = list(csv.DictReader(result.stdout.splitlines()))[1]
+    assert february["budget_month"] == ("2024-02" if inline else "2023-02")
+    assert february["days_open"] == "15"
+    assert february["planned_days"] == ("29" if inline else "15")
+
+
+@pytest.mark.parametrize(("source_row", "column", "field", "hint"), [
+    ("2025-02,100,,20", 3, "days_open", "enter"),
+    ("2025-02,100,twenty,20", 3, "days_open", "whole number"),
+    ("2025-02,100,29,20", 3, "days_open", "28"),
+    ("2025-02,100,0,20", 3, "days_open", "sales"),
+    ("2025-02,100,20,29", 4, "planned_days", "28"),
+    ("2025-02,100,20,", 4, "planned_days", "enter"),
+])
+def test_pos_budget_day_errors_include_source_line_column_and_fix(tmp_path, source_row, column, field, hint):
+    source = tmp_path / "bad-schedule.csv"
+    source.write_text(f"month,net_sales_cad,days_open,planned_days\n\n{source_row}\n", encoding="utf-8")
+
+    result = _run_budget(tmp_path, source)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert f"{source}:" in result.stderr
+    assert f"line 3, column {column} ('{field}')" in result.stderr
+    assert hint in result.stderr.casefold()
+
+
+def test_pos_budget_reports_bad_day_in_external_plan(tmp_path):
+    source = tmp_path / "sales.csv"
+    source.write_text("month,net_sales_cad,days_open\n" + "".join(
+        f"2025-{month:02d},100,15\n" for month in range(1, 13)
+    ), encoding="utf-8")
+    plan = tmp_path / "plan.csv"
+    plan.write_bytes(b"\xef\xbb\xbfmonth,planned_days\r\n2026-01,21\r\n\r\n2026-02,29\r\n")
+
+    result = _run_budget(tmp_path, source, options=("--planned-days", str(plan)))
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert f"{plan}:" in result.stderr
+    assert "line 4, column 2 ('planned_days')" in result.stderr
+    assert "28" in result.stderr
+
+
+def test_pos_budget_reports_missing_mapped_sales_header(tmp_path):
+    source = tmp_path / "sales.csv"
+    source.write_text("\nMonth,Total Sales\n2025-01,123\n", encoding="utf-8")
+
+    result = _run_budget(tmp_path, source, options=("--sales-column", "Net Sales"))
+    assert result.returncode == 1
+    assert result.stdout == ""
+    for detail in (str(source), "line 2", "column", "net sales", "--sales-column"):
+        assert detail.casefold() in result.stderr.casefold()
+
+
+@pytest.mark.parametrize("days_open", [False, True], ids=["missing-actual-days", "ambiguous-plan"])
+def test_pos_budget_rejects_incomplete_or_ambiguous_plan_configuration(tmp_path, days_open):
+    source = tmp_path / "sales.csv"
+    header = "month,net_sales_cad,planned_days" + (",days_open" if days_open else "")
+    source.write_text(header + "\n" + "".join(
+        f"2025-{month:02d},1000,20" + (",15" if days_open else "") + "\n"
+        for month in range(1, 13)
+    ), encoding="utf-8")
+    plan = tmp_path / "plan.csv"
+    plan.write_text("month,planned_days\n" + "".join(
+        f"2026-{month:02d},25\n" for month in range(1, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source, options=("--planned-days", str(plan)))
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert str(source) in result.stderr
+    assert ("planned_days" if days_open else "days_open") in result.stderr

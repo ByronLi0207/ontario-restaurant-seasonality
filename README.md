@@ -49,6 +49,31 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 
 The share gap is store minus Ontario, in percentage points. Each of the two budget columns adds up to the annual target.
 
+## Budget by days open
+
+Run from the cloned repository root. Map the headers from a [monthly POS sales summary](https://squareup.com/help/ca/en/article/5381-in-app-summaries-and-reports) as shown in this synthetic example. Use `days_open` or map your actual trading days. Use `planned_days` for next year or `--planned-days FILE` with `month,planned_days` for an explicit year. Omit the plan to reuse the historical schedule. Use 0 days for closures. The CSV uses Ontario calendar-day rates for comparison and marks reopened months that use an Ontario rate for the store budget. Use `--details` for the calculation and `> store-budget.csv` to save the CSV.
+
+```sh
+uv run --locked python -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000
+```
+
+```text
+Split CAD 960,000 across 12 months for full-service restaurants using sales per open day.
+source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_budget_cad,ontario_budget_cad,budget_month,series,budget_gap_cad,basis,days_open,planned_days,store_sales_per_open_day_cad,store_daily_index,ontario_daily_index,budget_basis_cad_per_day,status
+2025-01,68420.75,7.0986,7.4405,-0.3419,68146,71429,2026-01,full_service,-3283,sales_per_open_day,25,26,2736.83,78.31,81.50,2736.83,open
+2025-02,0.00,7.4196,7.4729,-0.0532,71229,71739,2026-02,full_service,-510,sales_per_open_day,0,24,,,88.67,3099.00,historical_closed|ontario_fallback
+2025-03,78115.42,0.0000,0.0000,0.0000,0,0,2026-03,full_service,0,sales_per_open_day,26,0,3004.44,85.97,93.70,3004.44,planned_closed
+2025-04,80331.00,7.7055,8.3217,-0.6162,73973,79888,2026-04,full_service,-5915,sales_per_open_day,26,25,3089.65,88.41,94.80,3089.65,open
+2025-05,91774.58,9.1553,9.6289,-0.4736,87891,92438,2026-05,full_service,-4547,sales_per_open_day,27,27,3399.06,97.26,101.56,3399.06,open
+2025-06,99223.45,9.8984,9.8727,0.0257,95025,94778,2026-06,full_service,247,sales_per_open_day,26,26,3816.29,109.20,108.14,3816.29,open
+2025-07,107842.18,10.7582,9.8005,0.9577,103279,94085,2026-07,full_service,9194,sales_per_open_day,27,27,3994.15,114.29,103.37,3994.15,open
+2025-08,112406.11,11.2135,10.0234,1.1901,107649,96224,2026-08,full_service,11425,sales_per_open_day,27,27,4163.19,119.12,105.72,4163.19,open
+2025-09,93025.70,9.2801,9.3097,-0.0296,89089,89373,2026-09,full_service,-284,sales_per_open_day,26,26,3577.91,102.38,101.97,3577.91,open
+2025-10,88194.07,8.7981,9.2442,-0.4460,84462,88744,2026-10,full_service,-4282,sales_per_open_day,27,27,3266.45,93.47,97.50,3266.45,open
+2025-11,82660.39,8.2461,8.8261,-0.5800,79162,84730,2026-11,full_service,-5568,sales_per_open_day,25,25,3306.42,94.61,100.54,3306.42,open
+2025-12,104518.36,10.4266,10.0596,0.3670,100095,96572,2026-12,full_service,3523,sales_per_open_day,26,26,4019.94,115.03,110.19,4019.94,open
+```
+
 ## Read or rebuild the report
 
 ![Ontario's monthly sales indices are lowest in February for both restaurant formats. Full service peaks in December and limited service peaks in August.](examples/seasonal-profile.png)
