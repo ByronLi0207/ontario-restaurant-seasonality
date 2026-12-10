@@ -84,6 +84,7 @@ def test_multi_location_example_matches_the_guide(tmp_path):
     expected_stdout = section.split("```text\n", 1)[1].split("```", 1)[0]
     expected_csv = section.split("```csv\n", 1)[1].split("```", 1)[0]
     output = (tmp_path / "output/location-budget.csv").read_text(encoding="utf-8-sig")
-    assert result.stdout == expected_stdout
+    # Windows prints the output path with a backslash.
+    assert result.stdout.replace("output\\location", "output/location") == expected_stdout
     assert result.stderr == ""
     assert output.startswith(expected_csv)
