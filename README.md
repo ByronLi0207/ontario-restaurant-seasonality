@@ -30,10 +30,11 @@ Open output/annual-budget-full_service.csv.
 
 See the [budget options](docs/usage.md#write-an-ontario-budget-csv) for CSV columns, formats, and output folders.
 
-Prior-year sales shares had lower mean monthly error than the seasonal median in all four
-[provincial backtests](examples/report.md#retrospective-allocation-checks-for-2024-and-2025).
-The default budget uses the seasonal median to reflect several years of sales. See how to
-[use the latest year's sales shares](docs/usage.md#use-the-latest-years-sales-shares) with `--prior-year`.
+By default, the tool splits the target using each month's median share of Ontario's annual sales across the bundled years.
+The median is the middle value after sorting the shares, or the average of the middle pair. Add `--prior-year` to
+[use only the latest year in the bundled data](docs/usage.md#use-the-latest-years-sales-shares).
+In all four [checks of past Ontario sales](examples/report.md#retrospective-allocation-checks-for-2024-and-2025),
+the previous year's pattern came closer to the actual monthly sales shares on average.
 
 ## More commands
 
@@ -53,7 +54,9 @@ or the [chart data](examples/chart-data.md).
 
 ## Data and limits
 
-- Both budget commands use the bundled 2022–2025 Ontario sales.
+Both budget commands use the bundled 2022–2025 Ontario sales. The totals cover the whole
+province and reflect the prices in each year. Trading days and the number of locations can also
+affect the totals. Use your own records to set a store's operating budget.
 
 ## Tests
 
@@ -63,7 +66,7 @@ uv run --locked pytest -q
 
 ## Licence and data sources
 
-The source is the unadjusted Ontario series in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng). These province-wide sales totals are in current dollars. Prices, the number of trading days, and the number of outlets can all affect the totals. Use local records when setting a store's operating budget.
+The source is the unadjusted Ontario series in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng).
 
 Adapted from Statistics Canada, Monthly survey of food services and drinking places, Table 21-10-0019-01, January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product. The data are under the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence); see [data/README.md](data/README.md).
 

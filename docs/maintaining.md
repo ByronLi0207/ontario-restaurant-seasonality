@@ -21,7 +21,9 @@ uv run --locked python scripts/package_report.py output/ci --staging-root output
 uv run --locked python scripts/check_release.py output/staged
 ```
 
-Open `report-bundle.zip` in the directory printed by the package command. Attach that ZIP to the GitHub release for offline use.
+Open `report-bundle.zip` in the directory printed by the package command. The ZIP includes `chart-data.html` so the links from figures in the PDF work offline. Attach the ZIP to the GitHub release for offline use.
+
+`python -m data_report` exits with status 2 for invalid options, including when both `--series` and `--report` are omitted. It exits with status 1 if loading data or writing output fails.
 
 ## Verify the release extraction
 
@@ -36,7 +38,7 @@ uv run --locked pytest -q tests/test_data.py::test_dated_source_zip_reproduces_t
 
 ## Refresh the release data
 
-1. Run `uv run --locked python -m data_report --report --save-source-zip --output-dir output/live`. Read `output/live/latest.json` and open the generation it names.
+1. Run `uv run --locked python -m data_report --report --save-source-zip --output-dir output/live`. The `--save-source-zip` option keeps the archive downloaded by the live report run. Read `output/live/latest.json` and open the generation it names.
 2. Copy that generation's `normalized-sales.csv` to `data/ontario_restaurant_sales_2022_2025.csv` and its `provenance.json` to `data/snapshot.json`. Copy `source-archive.zip` from that same generation to `data/archive/21100019-eng-YYYY-MM-DD.zip`, using the provenance retrieval date. Preserve the files' bytes and run the extraction check above to verify both digests and the normalized data.
 3. Run `uv run --locked python -m data_report --report --snapshot --output-dir output/release`, followed by `uv run --locked python scripts/package_report.py output/release --staging-root output/review`. The package command prints the complete review generation and points `output/review/latest.json` to it. Review the figures, tables, both PDFs, browser report, and ZIP in that generation. Run `uv run --locked python scripts/check_release.py output/review` to identify changes against the current examples.
 4. With LibreOffice Calc installed, run `uv run --locked python scripts/build_budget_workbook.py --rebuild --source-dir output/review --workbook output/review-workbook.xlsx`. The build uses the versioned [worksheet source](../scripts/annual-budget.fods) and the staged profile. Repeat the command with `--verify-calculations` in place of `--rebuild` to verify the profile, cached formula results, and allocations. To select a LibreOffice executable for the rebuild, pass its path or command using `--libreoffice`.

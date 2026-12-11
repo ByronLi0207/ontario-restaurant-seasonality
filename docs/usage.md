@@ -4,7 +4,7 @@
 
 Open the [budget workbook](../examples/annual-budget.xlsx). Enter a whole-dollar target in B4, up to the limit shown in G5, and pick a restaurant format in D4.
 
-To compare with store sales, enter the year of your POS records in B6, monthly sales in B9:B20, and days open in C9:C20. Columns E to G show how your sales shares compare with Ontario's. Column I, `Ontario budget (CAD)`, splits the target using the provincial shares. The workbook rounds those shares before allocating dollars, which can shift a dollar between months compared with the CLI budget.
+To compare with store sales, enter the year of your sales records in B6, monthly sales in B9:B20, and days open in C9:C20. Columns E to G show how your sales shares compare with Ontario's. Column I, `Ontario budget (CAD)`, splits the target using the provincial shares. The workbook rounds those shares first, so it can shift a dollar from one month to another compared with the command-line budget.
 
 ## Write an Ontario budget CSV
 
@@ -28,7 +28,7 @@ This writes `output/annual-budget-full_service-prior-year.csv`. The `source_year
 
 ## Write a store budget from POS sales
 
-Use a comma-delimited UTF-8 POS file with one row for each month of a calendar year. Total transactions by month. Use headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Quote amounts that contain commas. The year's sales must be positive.
+Put your point-of-sale (POS) records in a UTF-8 CSV with one row for each month of a calendar year. Total transactions by month. Use headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Quote amounts that contain commas. The year's sales must be positive.
 
 The month column can also use ISO month-end dates such as `2025-01-31` or midnight timestamps such as `2025-01-31T00:00:00.000`. The same formats work in a separate opening schedule. Run the command from the checkout using the path to your CSV.
 
@@ -55,23 +55,28 @@ The share gap is store minus Ontario, in percentage points. The tool computes th
 Use `--month-column` and `--sales-column` to read different POS headers with the same CSV output columns.
 Use `--plan-year 2027` to add `budget_month`, `series`, `budget_gap_cad`, and `basis` to the CSV.
 `source_month` still names the month in the POS file. `budget_gap_cad` is the store budget minus the Ontario budget.
-Use `--details` to show how the store and Ontario shares are calculated. The explanation goes to the diagnostics stream (`stderr`), so `> store-budget.csv` saves only the CSV.
+Use `--details` to see how the tool calculates the store and Ontario shares. The explanation stays on screen. `> store-budget.csv` saves only the CSV.
 
 For a real dataset, [run the Austin beverage receipts example](case-austin-receipts.md#use-the-bundled-receipts).
 
 ## Budget by days open
 
-Map the headers from a [monthly POS sales summary](https://squareup.com/help/ca/en/article/5381-in-app-summaries-and-reports) as shown in this synthetic example. Use `days_open` or map your actual trading days.
-An inline `planned_days` column uses the year after the POS records by default. Use `--plan-year` to set a different year.
-A separate `--planned-days FILE` uses the year in its `month` column. If you also pass `--plan-year`, the years must match.
-Omit the plan to reuse the historical day counts. With no plan or year option, budget months use the POS year.
-Use 0 days for closures. The CSV adds day counts, rates, indices, and a status for each month. Reopened months that use an Ontario rate for the store budget show `ontario_fallback`.
+Use `days_open` for the actual open days, or match the column name in your [monthly POS sales summary](https://squareup.com/help/ca/en/article/5381-in-app-summaries-and-reports) as shown below.
+
+- Add a `planned_days` column to the POS file. The budget uses the year after the sales year unless you set `--plan-year`.
+- Or pass a separate schedule with `--planned-days FILE`. The budget uses the year in that file's `month` column. If you set `--plan-year`, use the same year.
+
+To reuse the open days from your sales records, leave out the plan. The budget then uses the sales year unless you set `--plan-year`.
+
+Enter 0 days for a closure. The CSV shows day counts, daily sales rates, and a status for each month. The daily index columns show each rate as a percentage of its average.
+
+A store that was closed for a whole month has no sales per open day for that month. If it reopens, the tool scales Ontario's daily rate to the store's past sales and flags the month as `ontario_fallback`.
 
 ```sh
 python3 -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000
 ```
 
-The opening line goes to standard error. The CSV goes to standard output.
+The opening message stays on screen. Add `> store-budget.csv` to save only the CSV.
 The excerpt shows January open, February reopened, and March closed in the plan.
 Run the command for all 12 months.
 Ontario rates use calendar days. Run with `--details` for the calculation.
@@ -129,7 +134,7 @@ Store ID,Annual target (CAD),Store budget (CAD),Ontario budget (CAD)
 NL-017,1050000,1050000,1050000
 ```
 
-Both budgets use the planned open days. If a store reopens after a full month of historical closure, the store budget uses an Ontario-based rate for that month. A rerun recalculates all 12 months.
+Both budgets use the planned open days. If a store was closed for a whole month in the sales records, it has no sales per open day for that month. If the store plans to open that month, the tool scales Ontario's daily rate to the store's past sales. Each run recalculates all 12 months. Saving to the same path replaces the earlier CSV, including any manual edits.
 
 Use `--output budgets.csv` to save the monthly CSV as `budgets.csv` and the annual CSV alongside it as `budgets-annual.csv`. If your IDs have leading zeroes, set `Store ID` to Text before loading. See the [Excel CSV import steps](https://support.microsoft.com/en-us/excel/keeping-leading-zeros-and-large-numbers).
 
@@ -215,7 +220,7 @@ Annual targets stay the same and total CAD 1,875,000.
 
 An index of 100 is the average month of the same year. The shaded range spans 2022–2025. See the [full report](../examples/ontario-restaurant-seasonality.pdf), [one-page summary](../examples/summary.pdf), or [chart data](../examples/chart-data.md). Install [uv](https://docs.astral.sh/uv/) to rebuild the report.
 
-For offline use, [build the report ZIP locally](maintaining.md#stage-a-release). It includes `chart-data.html` for the PDF's figure links.
+To read the report offline, download either PDF above.
 
 ```sh
 uv run --locked python -m data_report --report --snapshot
@@ -229,7 +234,3 @@ Open output/latest.json to find the report files.
 ```
 
 Use `--report` to build the reports and supporting tables. With `--snapshot`, the report uses the bundled data. Omitting `--snapshot` downloads the current Statistics Canada table to pick up revisions to the same 2022–2025 observations. The budget commands always use the bundled years.
-
-Use `--save-source-zip` on a live report run to keep the downloaded archive.
-
-The main command exits with status 2 for invalid options, including when both `--series` and `--report` are omitted. It exits with status 1 if loading data or writing output fails.

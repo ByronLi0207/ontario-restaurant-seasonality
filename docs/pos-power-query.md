@@ -70,7 +70,9 @@ in
     Ready
 ```
 
-The query joins on store ID and business date. A closed date absent from the POS export gets zero sales. A missing open day stops the query. The CSV keeps sales text so quoted thousands separators survive the export. Use a dot for decimals. Record numbers in query errors count nonblank CSV records from the header.
+The query joins on store ID and business date. A closed date absent from the POS export gets zero sales. A missing open day stops the query.
+
+Sales stay as text in the exported CSV, so quoted amounts keep their commas. Use a dot for decimals. If a query error gives a record number, look in the CSV named in the message. Count the header as the first row and skip blank rows.
 
 With the samples, the February closure for `NL-017` produces `2025-02-03,NL-017,0.00,0`. Run the existing budget command from the checkout with the saved file and the bundled opening plan.
 
