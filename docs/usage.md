@@ -30,7 +30,7 @@ This writes `output/annual-budget-full_service-prior-year.csv`. The `source_year
 
 Put your point-of-sale (POS) records in a UTF-8 CSV with one row for each month of a calendar year. Total transactions by month. Use headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Quote amounts that contain commas. The year's sales must be positive.
 
-The month column can also use ISO month-end dates such as `2025-01-31` or midnight timestamps such as `2025-01-31T00:00:00.000`. The same formats work in a separate opening schedule. Run the command from the checkout using the path to your CSV.
+The month column also accepts `YYYYMM` such as `202501`, ISO month-end dates such as `2025-01-31`, and midnight timestamps such as `2025-01-31T00:00:00.000`. The same formats work in a separate opening schedule. Run the command from the checkout using the path to your CSV.
 
 Enter zero only when sales really were zero. Recover missing sales before running the command. For example, if February 2025 had no sales, the command prints this warning separately from the CSV.
 
@@ -59,6 +59,7 @@ Use `--details` to see how the tool calculates the store and Ontario shares. The
 
 For a real dataset, [run the Austin beverage receipts example](case-austin-receipts.md#use-the-bundled-receipts).
 Another worked case [compares Australia's cafe and restaurant sales with Ontario's](case-australia-cafes.md#run-the-budget).
+See how [Hong Kong restaurant budgets shift when Lunar New Year moves](case-hong-kong-lunar-new-year.md).
 
 ## Budget by days open
 

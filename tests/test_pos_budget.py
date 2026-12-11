@@ -147,6 +147,25 @@ def test_pos_budget_reads_export_with_bom_crlf_grouping_and_reordered_headers(
     assert rows[1]["store_budget_cad"] == "0"
 
 
+def test_pos_budget_accepts_compact_months_in_sales_and_opening_plan(tmp_path):
+    sales = tmp_path / "sales.csv"
+    sales.write_text("period,net_sales_cad,days_open\n" + "".join(
+        f"2024{month:02d},2500,25\n" for month in range(1, 13)
+    ), encoding="utf-8")
+    plan = tmp_path / "plan.csv"
+    plan.write_text("month,planned_days\n" + "".join(
+        f"2025{month:02d},25\n" for month in range(1, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, sales, options=("--month-column", "period", "--planned-days", str(plan)))
+
+    assert result.returncode == 0, result.stderr
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert [row["source_month"] for row in rows] == [f"2024-{month:02d}" for month in range(1, 13)]
+    assert [row["budget_month"] for row in rows] == [f"2025-{month:02d}" for month in range(1, 13)]
+    assert [row["store_budget_cad"] for row in rows] == ["80000"] * 12
+
+
 def test_pos_budget_warns_about_zero_sales_months_without_changing_csv(tmp_path):
     source = tmp_path / "closed-months.csv"
     source.write_text("month,net_sales_cad\n" + "".join(

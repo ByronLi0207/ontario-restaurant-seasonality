@@ -118,9 +118,11 @@ def _calendar_rows(records, header_line, header, month_column, month_field):
         month_cell = _cell(line, month_column, month_field)
         if not reference:
             raise ValueError(f"{month_cell}: missing month. Enter the month in YYYY-MM format.")
+        if re.fullmatch(r"[0-9]{6}", reference):
+            reference = f"{reference[:4]}-{reference[4:]}"
         period = _REFERENCE_MONTH.fullmatch(reference)
         if period is None or period[1] == "0000":
-            raise ValueError(f"{month_cell}: use YYYY-MM or an ISO month-end date at midnight.")
+            raise ValueError(f"{month_cell}: use YYYY-MM, YYYYMM, or an ISO month-end date at midnight.")
         row_year, raw_month, day = period.groups()
         month = int(raw_month)
         if day is not None and int(day) != monthrange(int(row_year), month)[1]:
@@ -1025,7 +1027,8 @@ def main(argv=None):
                             help="Ontario restaurant format. Required for monthly POS sales."),
         parser.add_argument("--annual-budget-cad", action="append", type=parse_annual_budget_cad,
                             help="Target in whole CAD dollars. Required for monthly POS sales."),
-        parser.add_argument("--month-column", action="append", help="POS header for YYYY-MM or ISO month-end dates."),
+        parser.add_argument("--month-column", action="append",
+                            help="POS header for YYYY-MM, YYYYMM, or ISO month-end dates."),
         parser.add_argument("--sales-column", action="append", help="POS header for net sales before tax in CAD."),
         parser.add_argument("--days-open-column", action="append",
                             help="POS header for actual days open (default: days_open)."),
