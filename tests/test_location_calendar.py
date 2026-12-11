@@ -198,6 +198,19 @@ def test_dated_openings_warn_when_an_open_month_receives_zero_budget(tmp_path, i
     ]
 
 
+def test_dated_openings_do_not_warn_for_a_locked_zero_budget(tmp_path, inputs):
+    _write_csv(tmp_path / "closed.csv", [["Store ID", "Budget Month", "Closed Budget (CAD)"], ["0017", "2027-01", 0]])
+    _write_csv(tmp_path / "targets.csv", [["Store ID", "Annual Target (CAD)"], ["0017", "10,000"]])
+
+    result = _run(tmp_path, *inputs, "--closed-months", "closed.csv", "--annual-targets", "targets.csv")
+
+    assert result.returncode == 0, result.stderr
+    _, january, february, *_ = _read_csv(tmp_path / "output/location-budget-calendar.csv")
+    assert january == ["0017", "2027-01", "2", "0", "0", "Locked budget"]
+    assert february[3] == "10000"
+    assert result.stderr == ""
+
+
 @pytest.mark.parametrize(("problem", "location", "advice"), [
     ("missing", "line 1, column 2", "missing days 28"),
     ("duplicate", "line 31, column 2", "Keep one row per store and date"),

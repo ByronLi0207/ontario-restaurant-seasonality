@@ -19,6 +19,9 @@ from .pos_budget import (
 )
 
 
+_LOCKED_BUDGET_BASIS = "Locked budget"
+
+
 def _read_opening_calendar(path, year, stores):
     with _csv_input(path) as (records, header_line, header):
         location = _column_from(header, header_line, "Store ID", "Location", "Location ID")
@@ -97,7 +100,7 @@ def _budget_rows(key, year, plan, store_history, weekday_rates, calendar, target
     dated_weights = baseline_weights.copy()
     days = monthly_days.copy()
     basis = {
-        month: ("Locked budget" if month in locked else
+        month: (_LOCKED_BUDGET_BASIS if month in locked else
                 "Closed on monthly plan" if not days[month] else
                 "Ontario rate for reopening" if month not in store_rates else "Monthly opening plan")
         for month in MONTHS
@@ -211,8 +214,8 @@ def build_calendar_budget(sales_csv, plan, calendar_path, output, details, *, cl
 
     print(summary)
     print(f"Open {output}.", flush=True)
-    for key, period, days, budget, _, _ in rows:
-        if days and budget == 0:
+    for key, period, days, budget, _, basis in rows:
+        if days and budget == 0 and basis != _LOCKED_BUDGET_BASIS:
             print(
                 f"{output}: store {key!r} is scheduled to open in {period} but has a budget of CAD 0. "
                 "Check historical sales, planned open days, and the annual target.",
