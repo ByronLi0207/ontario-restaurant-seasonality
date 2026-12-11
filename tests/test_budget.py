@@ -175,6 +175,21 @@ def test_regional_prior_year_and_report_mode(tmp_path, capsys):
     assert "--region requires --series" in capsys.readouterr().err
 
 
+def test_standalone_budget_rejects_conflicting_regions(tmp_path, capsys):
+    with pytest.raises(SystemExit) as error:
+        cli.main([
+            "--series", "limited_service", "--annual-budget-cad", "120000",
+            "--region", "British Columbia", "--region", "Alberta", "--output-dir", str(tmp_path),
+        ])
+
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert "Conflicting values for --region: 'British Columbia', 'Alberta'." in captured.err
+    assert "Keep one value for --region." in captured.err
+    assert captured.out == ""
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_custom_budget_csv_matches_report_allocations(tmp_path, monkeypatch, capsys):
     target = "1001"
     for series in ("full_service", "limited_service"):

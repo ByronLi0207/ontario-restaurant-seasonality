@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from io import BytesIO
@@ -43,7 +44,8 @@ def check(staged, examples=None):
     if examples is not None:
         command.extend(["--examples-dir", str(examples)])
     return subprocess.run(
-        command, cwd=ROOT, capture_output=True, text=True,
+        command, cwd=ROOT, env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+        capture_output=True, encoding="utf-8",
     )
 
 

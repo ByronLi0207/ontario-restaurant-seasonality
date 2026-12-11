@@ -85,7 +85,7 @@ def office_recalculation(libreoffice, tmp_path):
             libreoffice, f"-env:UserInstallation={(tmp_path / 'office-profile').as_uri()}",
             "--headless", "--convert-to", "xlsx", "--outdir", str(output),
             *map(str, inputs),
-        ], check=True, capture_output=True, text=True, timeout=60)
+        ], check=True, capture_output=True, timeout=60)
         return {path.stem: _values(output / path.name) for path in inputs}
 
     return recalculate

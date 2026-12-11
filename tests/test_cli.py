@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import subprocess
 import sys
 from decimal import Decimal
@@ -47,12 +48,27 @@ def _extrema(rows, series, column):
     return ((low["month"], float(low[column])), (high["month"], float(high[column])))
 
 
+def test_budget_command_writes_utf8_to_a_redirected_stream(tmp_path):
+    output = tmp_path / "budget\u2013review"
+    result = subprocess.run(
+        [sys.executable, "-m", "data_report", "--series", "full_service", "--output-dir", str(output)],
+        cwd=ROOT,
+        env=dict(os.environ, PYTHONIOENCODING="cp1252"),
+        capture_output=True,
+        encoding="utf-8",
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"Open {output / 'annual-budget-full_service.csv'}." in result.stdout
+
+
 def test_snapshot_command_builds_reader_deliverables(tmp_path):
     result = subprocess.run(
         [sys.executable, "-m", "data_report", "--report", "--snapshot", "--output-dir", str(tmp_path)],
         cwd=ROOT,
+        env=dict(os.environ, PYTHONIOENCODING="utf-8"),
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=90,
     )
     assert result.returncode == 0, result.stderr

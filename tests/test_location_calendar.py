@@ -20,11 +20,12 @@ def _read_csv(path):
         return list(csv.reader(stream))
 
 
-def _run(tmp_path, *args):
+def _run(tmp_path, *args, stdio_encoding="utf-8"):
     return subprocess.run(
         [sys.executable, "-S", "-m", "data_report.pos_budget", *args],
         cwd=tmp_path,
-        env=dict(os.environ, PYTHONPATH=str(ROOT), LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0"),
+        env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING=stdio_encoding,
+                 LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0"),
         capture_output=True, encoding="utf-8", timeout=15,
     )
 
@@ -94,7 +95,8 @@ def test_dated_openings_match_hand_calculated_budgets(tmp_path, inputs, open_day
     assert sum(int(row[4]) for row in rows) == 0
 
 
-def test_dated_openings_keep_locked_budgets_and_write_one_markdown_file(tmp_path, inputs):
+@pytest.mark.parametrize("stdio_encoding", ["utf-8", "cp1252"])
+def test_dated_openings_keep_locked_budgets_and_write_one_markdown_file(tmp_path, inputs, stdio_encoding):
     plan = tmp_path / "plan.csv"
     rows = _read_csv(plan)
     rows[3][2] = 2  # Leave March open to receive a share of the remaining budget.
@@ -105,7 +107,7 @@ def test_dated_openings_keep_locked_budgets_and_write_one_markdown_file(tmp_path
     _write_csv(tmp_path / "closed.csv", [["Store ID", "Budget Month", "Closed Budget (CAD)"], ["0017", "2027-01", "1,250"]])
     _write_csv(tmp_path / "targets.csv", [["Store ID", "Annual Target (CAD)"], ["0017", "10,250"]])
     result = _run(tmp_path, *inputs, "--closed-months", "closed.csv", "--annual-targets", "targets.csv",
-                  "--output", "handoff/review.md", "--details")
+                  "--output", "handoff/review.md", "--details", stdio_encoding=stdio_encoding)
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.replace("\\", "/").splitlines() == [
@@ -113,6 +115,7 @@ def test_dated_openings_keep_locked_budgets_and_write_one_markdown_file(tmp_path
         "Open handoff/review.md.",
     ]
     assert "matching store, month, and weekday" in result.stderr
+    assert "2022\u20132025" in result.stderr
     output = tmp_path / "handoff/review.md"
     assert list(output.parent.iterdir()) == [output]
     assert not (tmp_path / "output").exists()

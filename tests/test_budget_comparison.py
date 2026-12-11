@@ -29,7 +29,8 @@ def _compare(directory, original, adjusted, *options, month="2027-02"):
     return subprocess.run(
         [sys.executable, "-S", "-m", "data_report.pos_budget", *arguments, *options],
         cwd=directory, capture_output=True, encoding="utf-8", timeout=15,
-        env=dict(os.environ, PYTHONPATH=str(ROOT), LC_ALL="C", PYTHONCOERCECLOCALE="0", PYTHONUTF8="0"),
+        env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8",
+                 LC_ALL="C", PYTHONCOERCECLOCALE="0", PYTHONUTF8="0"),
     )
 
 

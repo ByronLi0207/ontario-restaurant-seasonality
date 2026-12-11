@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from io import BytesIO
@@ -28,7 +29,7 @@ def repository(tmp_path):
 
 def git(repo, *args):
     return subprocess.run(
-        ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+        ["git", *args], cwd=repo, check=True, capture_output=True,
     )
 
 
@@ -39,7 +40,8 @@ def commit(repo, message, email=APPROVED_EMAIL):
 
 def scan(repo, *args):
     return subprocess.run(
-        [sys.executable, str(SCANNER), *args], cwd=repo, capture_output=True, text=True
+        [sys.executable, str(SCANNER), *args], cwd=repo, env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+        capture_output=True, encoding="utf-8",
     )
 
 
@@ -65,7 +67,7 @@ def test_fixture_commit_works_when_process_config_enables_signing(repository, mo
 
     commit(repository, "Add fixture note")
 
-    assert git(repository, "log", "-1", "--format=%G?").stdout.strip() == "N"
+    assert git(repository, "log", "-1", "--format=%G?").stdout.strip() == b"N"
 
 
 def test_working_filename_and_credential_are_flagged_without_echoing_them(repository):

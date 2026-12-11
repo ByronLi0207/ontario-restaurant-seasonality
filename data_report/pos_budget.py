@@ -21,7 +21,7 @@ from .data import DEFAULT_REGION, REGIONS, SERIES_LABELS, load_snapshot
 _REFERENCE_MONTH = re.compile(
     r"([0-9]{4})-(0[1-9]|1[0-2])(?:-([0-9]{2})(?:T00:00:00(?:\.0+)?)?)?"
 )
-_NAMED_MONTH = re.compile(r"([a-z]+)(?:[ \t]+([0-9]{4})|-([0-9]{2}|[0-9]{4}))")
+_NAMED_MONTH = re.compile(r"([a-z]+)(?:[ \t\u00a0\u202f]+([0-9]{4})|-([0-9]{2}|[0-9]{4}))")
 _MONTH_NAMES = {
     spelling: month
     for month, name in enumerate(
@@ -29,8 +29,9 @@ _MONTH_NAMES = {
     )
     for spelling in (name, name[:3])
 }
+_MONTH_NAMES["sept"] = _MONTH_NAMES["sep"]
 _AMOUNT = re.compile(r"\$?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.([0-9]{1,2}))?")
-_UNDECODED_BYTE = re.compile("[\udc80-\udcff]")
+_INVALID_CSV_BYTE = re.compile("[\udc00\udc80-\udcff]")
 _YEAR_FIRST_DATE = re.compile(r"([0-9]{4})([-/])([0-9]{1,2})\2([0-9]{1,2})")
 _MONTH_FIRST_DATE = re.compile(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})")
 _BUDGET_MONTH = re.compile(r"([0-9]{4})-(0[1-9]|1[0-2])")
@@ -51,7 +52,9 @@ _FORMAT_NAMES = {"full_service": "Full service", "limited_service": "Limited ser
 
 
 def _records(stream):
-    reader = csv.reader(stream, strict=True, skipinitialspace=True)
+    # Mark NUL bytes so older CSV readers can still identify the affected field.
+    lines = (line.replace("\x00", "\udc00") for line in stream)
+    reader = csv.reader(lines, strict=True, skipinitialspace=True)
     while True:
         line = reader.line_num + 1
         try:
@@ -64,8 +67,10 @@ def _records(stream):
                 "Close quoted fields, double quotes inside them, and place commas directly after closing quotes."
             ) from error
         for column, value in enumerate(row, start=1):
-            if _UNDECODED_BYTE.search(value):
-                raise ValueError(f"line {line}, column {column}: invalid UTF-8. Re-export as UTF-8 CSV.")
+            invalid = _INVALID_CSV_BYTE.search(value)
+            if invalid:
+                issue = "unexpected NUL byte (often UTF-16)" if invalid[0] == "\udc00" else "invalid UTF-8"
+                raise ValueError(f"line {line}, column {column}: {issue}. Re-export as UTF-8 CSV.")
         if any(value.strip() for value in row):
             yield line, row
 
@@ -106,19 +111,26 @@ def _column(header, line, field, flag=None, required=True):
 
 
 def _monthly_column(header, line, requested, default, flag, aliases):
-    field = default if requested is None else requested
-    exact = field.strip()
-    if not exact:
-        return _column(header, line, field, flag), False
-    names = (field, *aliases) if requested is None else (field,)
-    accepted = {_header_name(name) for name in names}
+    field = default if requested is None else requested[-1]
+    names = (default, *aliases) if requested is None else requested
+    accepted = {_header_name(name) for name in names} - {""}
     candidates = [index for index, name in enumerate(header) if _header_name(name) in accepted]
-    matches = [index for index in candidates if header[index] == exact] or candidates
+    exact = [index for index in candidates if header[index] == field.strip()]
+    if requested is not None and len(requested) > 1:
+        spellings = {name.strip() for name in requested}
+        selected = [index for index in candidates if header[index] in spellings]
+        if len({header[index] for index in selected}) > 1:
+            choices = ", ".join(f"column {index + 1} ({header[index]!r})" for index in selected)
+            raise ValueError(
+                f"line {line}: conflicting values for {flag} match different headers ({choices}). "
+                f"Keep one value for {flag}."
+            )
+    matches = exact or candidates
     if len(matches) > 1:
         fields = [header[index] for index in matches]
         if len({_header_name(name) for name in fields}) == 1:
             raise ValueError(f"{_cell(line, matches[1], field)}: duplicate header. Keep one column with this name.")
-        choices = ", ".join(repr(name) for name in fields)
+        choices = ", ".join(f"column {index + 1} ({header[index]!r})" for index in matches)
         raise ValueError(f"line {line}: ambiguous headers for {field!r}: {choices}. Choose one with {flag}.")
     if matches:
         column = matches[0]
@@ -216,9 +228,11 @@ def _read_amount(raw_amount, cell, *, signed=False):
             raw_amount, direction = raw_amount[1:-1], -1
     amount = _AMOUNT.fullmatch(raw_amount)
     if not amount:
+        fix = ('Use a decimal point, remove any grouping spaces, and quote amounts containing commas, '
+               'such as "1,234.50".')
         if signed:
-            raise ValueError(f"{cell}: enter a CAD amount with up to two decimals, such as 1200.50 or -20.50.")
-        raise ValueError(f"{cell}: enter a nonnegative CAD amount with up to two decimals, such as 1200.50.")
+            raise ValueError(f"{cell}: enter a CAD amount with up to two decimals, such as 1200.50 or -20.50. {fix}")
+        raise ValueError(f"{cell}: enter a nonnegative CAD amount with up to two decimals, such as 1200.50. {fix}")
     dollars, cents = amount.groups()
     try:
         whole_dollars = int(dollars.replace(",", ""))
@@ -248,13 +262,18 @@ def _check_plan(planned_days, sales, days_open, cell):
         )
 
 
-def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file, plan_year):
+def _read_monthly_sales(path, month_options, amount_options, days_field, plan_file, plan_year):
     with _csv_input(path) as (records, header_line, header):
+        if len(header) == 1 and ";" in header[0]:
+            raise ValueError(
+                f"line {header_line}, column 1: found a semicolon in a single header field. "
+                "Re-export with a comma as the field delimiter and a decimal point in amounts."
+            )
         month_column, month_adapted = _monthly_column(
-            header, header_line, month_field, "month", "--month-column", _SALES_MONTH_HEADERS,
+            header, header_line, month_options, "month", "--month-column", _SALES_MONTH_HEADERS,
         )
         amount_column, amount_adapted = _monthly_column(
-            header, header_line, amount_field, "net_sales_cad", "--sales-column", _NET_SALES_HEADERS,
+            header, header_line, amount_options, "net_sales_cad", "--sales-column", _NET_SALES_HEADERS,
         )
         month_field, amount_field = header[month_column], header[amount_column]
         plan_column = _column(header, header_line, "planned_days", required=False)
@@ -278,8 +297,16 @@ def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file, 
         sales = {}
         days_open = {}
         planned_days = {}
+        unnamed_columns = [column for column, name in enumerate(header) if not name]
         adapted = month_adapted or amount_adapted
         for line, row, year, month, new_label in _calendar_rows(records, header_line, header, month_column, month_field):
+            for column in unnamed_columns:
+                if row[column].strip():
+                    raise ValueError(
+                        f"line {line}, column {column + 1}: value under an empty header. "
+                        'Check the export and quote amounts containing commas, such as "1,234.50". '
+                        'Add a header if this is a separate column.'
+                    )
             adapted = adapted or new_label
             amount_cell = _cell(line, amount_column, amount_field)
             sales[month] = _read_amount(row[amount_column].strip(), amount_cell)
@@ -1206,7 +1233,8 @@ def main(argv=None):
                     f"{args.sales_csv}: conflicting values for {flag}: {str(values[0])!r} and {str(value)!r}. "
                     f"Keep one value for {flag}."
                 )
-        setattr(args, option.dest, values[-1])
+        if option.dest not in ("month_column", "sales_column"):
+            setattr(args, option.dest, values[-1])
     if any(getattr(args, option.dest) is not None for option in close_options):
         from .month_close import build_month_close
 
@@ -1342,4 +1370,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     raise SystemExit(main())

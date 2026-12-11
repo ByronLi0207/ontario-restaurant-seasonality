@@ -259,7 +259,7 @@ def main(argv=None):
         help="Annual sales target in whole CAD dollars per format (default: %(default)s).",
     )
     parser.add_argument(
-        "--region", choices=REGIONS,
+        "--region", action="append", choices=REGIONS,
         help="Sales benchmark for --series (default: Ontario).",
     )
     parser.add_argument(
@@ -277,6 +277,9 @@ def main(argv=None):
         parser.error("--prior-year requires --series. Remove --prior-year to build the report.")
     if args.region is not None and args.report:
         parser.error("--region requires --series.")
+    if args.region and len(set(args.region)) > 1:
+        choices = ", ".join(repr(region) for region in dict.fromkeys(args.region))
+        parser.error(f"Conflicting values for --region: {choices}. Keep one value for --region.")
     if args.save_source_zip and not args.report:
         parser.error("--save-source-zip requires --report")
     if args.snapshot and args.save_source_zip:
@@ -287,7 +290,7 @@ def main(argv=None):
                    save_source_zip=args.save_source_zip, details=args.details)
         else:
             _build_budget(args.output_dir, args.series, args.annual_budget_cad,
-                          region=args.region or DEFAULT_REGION, details=args.details,
+                          region=args.region[0] if args.region else DEFAULT_REGION, details=args.details,
                           prior_year=args.prior_year)
     except (OSError, ValueError) as error:
         task = "build the report" if args.report else "write the budget CSV"
@@ -297,4 +300,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     raise SystemExit(main())

@@ -54,7 +54,8 @@ def exports(tmp_path):
 def _run_pos(directory, options):
     return subprocess.run(
         [sys.executable, "-S", "-m", "data_report.pos_budget", *options],
-        cwd=directory, env=dict(os.environ, PYTHONPATH=str(ROOT), LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0"),
+        cwd=directory, env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8",
+                                LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0"),
         capture_output=True, encoding="utf-8", timeout=15,
     )
 

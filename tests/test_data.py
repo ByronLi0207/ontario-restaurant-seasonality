@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import os
 import subprocess
 import sys
 from datetime import date
@@ -296,8 +297,9 @@ def test_live_command_processes_downloaded_zip(rows, tmp_path, save_source_zip):
     process = subprocess.run(
         command,
         cwd=Path(__file__).resolve().parents[1],
+        env=dict(os.environ, PYTHONIOENCODING="utf-8"),
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=90,
     )
     assert process.returncode == 0, process.stderr

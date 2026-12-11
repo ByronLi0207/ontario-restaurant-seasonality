@@ -54,7 +54,8 @@ def test_trading_day_schedules_match_without_report_dependencies():
         command = shlex.split(line)
         assert command[:3] == ["python3", "-m", "data_report.pos_budget"]
         results.append(subprocess.run([sys.executable, "-S", *command[1:]], cwd=ROOT,
-                                      capture_output=True, text=True, check=True))
+                                      env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                                      capture_output=True, encoding="utf-8", check=True))
     inline_result, separate_result = results
     assert inline_result.stdout == separate_result.stdout
     assert inline_result.stderr == separate_result.stderr
@@ -71,7 +72,8 @@ def test_austin_case_runs_from_a_separate_directory(tmp_path):
     shutil.copyfile(ROOT / "examples" / command[4], tmp_path / command[4])
     result = subprocess.run(
         [sys.executable, "-S", *command[2:]], cwd=tmp_path,
-        env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, check=True,
+        env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8"),
+        capture_output=True, encoding="utf-8", check=True,
     )
 
     expected = case.split("```csv\n", 1)[1].split("```", 1)[0]
@@ -89,7 +91,8 @@ def test_multi_location_example_matches_the_guide(tmp_path):
         shutil.copyfile(ROOT / name, tmp_path / name)
     result = subprocess.run(
         [sys.executable, "-S", *command[1:]], cwd=tmp_path,
-        env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, check=True,
+        env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8"),
+        capture_output=True, encoding="utf-8", check=True,
     )
 
     expected_stdout = section.split("```text\n", 1)[1].split("```", 1)[0]
@@ -113,7 +116,8 @@ def test_budget_comparison_example_matches_the_guide(tmp_path):
         shutil.copyfile(ROOT / name, tmp_path / name)
     result = subprocess.run(
         [sys.executable, "-S", *command[1:]], cwd=tmp_path,
-        env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, check=True,
+        env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8"),
+        capture_output=True, encoding="utf-8", check=True,
     )
 
     expected_stdout = section.split("```text\n", 1)[1].split("```", 1)[0]
@@ -138,7 +142,8 @@ def test_budget_revision_and_approval_examples_match_the_guide(tmp_path):
             shutil.copyfile(ROOT / filename, tmp_path / filename)
         result = subprocess.run(
             [sys.executable, "-S", *command[1:]], cwd=tmp_path,
-            env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, check=True,
+            env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8"),
+            capture_output=True, encoding="utf-8", check=True,
         )
         assert result.stdout.replace("\\", "/") == expected
         assert result.stderr == ""

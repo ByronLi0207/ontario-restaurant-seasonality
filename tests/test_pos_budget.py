@@ -31,9 +31,9 @@ def _run_budget(directory, source, series="full_service", annual_budget=BUDGET, 
             *options,
         ],
         cwd=directory,
-        env=dict(os.environ, PYTHONPATH=str(ROOT)),
+        env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8"),
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=15,
     )
 
@@ -78,7 +78,8 @@ def _percentage(share):
 def test_pos_budget_help_identifies_required_monthly_options():
     result = subprocess.run(
         [sys.executable, "-m", "data_report.pos_budget", "--help"],
-        cwd=ROOT, capture_output=True, encoding="utf-8", timeout=15,
+        cwd=ROOT, env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+        capture_output=True, encoding="utf-8", timeout=15,
     )
 
     assert result.returncode == 0, result.stderr
@@ -164,6 +165,24 @@ def test_pos_budget_accepts_compact_months_in_sales_and_opening_plan(tmp_path):
     assert [row["source_month"] for row in rows] == [f"2024-{month:02d}" for month in range(1, 13)]
     assert [row["budget_month"] for row in rows] == [f"2025-{month:02d}" for month in range(1, 13)]
     assert [row["store_budget_cad"] for row in rows] == ["80000"] * 12
+
+
+@pytest.mark.parametrize(("month", "label"), [(1, "Jan\u00a02024"), (9, "Sept 2024")])
+def test_pos_budget_accepts_month_labels_from_spreadsheets(tmp_path, month, label):
+    source = tmp_path / "spreadsheet-export.csv"
+    months = [f"2024-{number:02d}" for number in range(1, 13)]
+    labels = months.copy()
+    labels[month - 1] = label
+    lines = ["Report Month,Net Sales"] + [f'{value},"$1,200.50"' for value in labels]
+    source.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8-sig"))
+
+    result = _run_budget(tmp_path, source)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "Used POS columns 'Report Month' and 'Net Sales'.\n"
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert [row["source_month"] for row in rows] == months
+    assert rows[month - 1]["net_sales_cad"] == "1200.50"
 
 
 @pytest.fixture
@@ -263,12 +282,31 @@ def test_pos_budget_rejects_ambiguous_sales_aliases(tmp_path):
 
     assert result.returncode == 1
     assert result.stdout == ""
-    for detail in ("ambiguous", "Net Sales", "Net Sales (CAD)", "--sales-column"):
+    for detail in ("line 1", "column 2 ('Net Sales')", "column 3 ('Net Sales (CAD)')",
+                   "ambiguous", "--sales-column"):
         assert detail in result.stderr
     assert selected.returncode == 0, selected.stderr
     assert selected.stderr == "Used POS columns 'Month' and 'Net Sales'.\n"
     rows = list(csv.DictReader(selected.stdout.splitlines()))
     assert [row["net_sales_cad"] for row in rows] == ["1000.00"] * 12
+
+
+def test_pos_budget_rejects_unquoted_grouping_spilling_under_an_empty_header(tmp_path):
+    source = tmp_path / "unnamed-trailing-column.csv"
+    tail = "".join(f"2024-{month:02d},1000\n" for month in range(2, 13))
+    source.write_text("Month,Net Sales,\nJan-24,1,234.50\n" + tail, encoding="utf-8")
+
+    result = _run_budget(tmp_path, source)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "line 2, column 3" in result.stderr
+    assert 'quote amounts containing commas, such as "1,234.50"' in result.stderr
+
+    source.write_text('Month,Net Sales,\nJan-24,"1,234.50",\n' + tail, encoding="utf-8")
+    corrected = _run_budget(tmp_path, source)
+    assert corrected.returncode == 0, corrected.stderr
+    assert next(csv.DictReader(corrected.stdout.splitlines()))["net_sales_cad"] == "1234.50"
 
 
 def test_pos_budget_warns_about_zero_sales_months_without_changing_csv(tmp_path):
@@ -293,10 +331,14 @@ def test_pos_budget_warns_about_zero_sales_months_without_changing_csv(tmp_path)
 
 @pytest.mark.parametrize(("source_text", "details"), [
     ("month,sales\n2025-01,100\n", ("line 1", "column", "net_sales_cad", "comma-separated")),
+    ("Report Month;Net Sales\n2024-01;100,00\n",
+     ("line 1, column 1", "semicolon", "comma as the field delimiter", "decimal point")),
     ("\nmonth,Net_sales_cad,NET Sales CAD\n", ("line 2", "column 3", "duplicate header")),
     ("month,net_sales_cad\n\n2025-01\n", ("line 3", "column 2", "net_sales_cad", "header")),
     ("month,net_sales_cad\n2025-01,1,200.50\n", ("line 2", "column 3", "thousands separators")),
     ('month,net_sales_cad\n2025-01,"2,50.00"\n', ("line 2", "column 2", "net_sales_cad")),
+    ('Sales Month,Net Sales (CAD)\nJan 2024,"1\u202f234,56"\n',
+     ("line 2, column 2 ('Net Sales (CAD)')", "Use a decimal point", "remove any grouping spaces")),
     ("month,net_sales_cad\n2025-01,100\n2025-01,110\n", ("line 3", "column 1", "one row per month")),
     ("month,net_sales_cad\n2025-01,100\n2024-02,110\n", ("line 3", "column 1", "month")),
     ("month,net_sales_cad\n2025-01,100\n", ("line", "column", "2025-02", "Add one row")),
@@ -335,6 +377,19 @@ def test_pos_budget_locates_non_utf8_field_after_multiline_record(tmp_path):
     assert result.returncode != 0
     assert result.stdout == ""
     assert "line 4, column 3" in result.stderr
+    assert "Re-export as UTF-8 CSV" in result.stderr
+
+
+def test_pos_budget_identifies_a_utf16_export_without_a_bom(tmp_path):
+    source = tmp_path / "windows-export.csv"
+    source.write_bytes("Report Month,Net Sales\r\nJan 2024,1234.50\r\n".encode("utf-16-le"))
+
+    result = _run_budget(tmp_path, source)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "line 1, column 1" in result.stderr
+    assert "NUL byte" in result.stderr
     assert "Re-export as UTF-8 CSV" in result.stderr
 
 
@@ -436,6 +491,32 @@ def test_pos_budget_rejects_conflicting_option_values(tmp_path, option, first, s
     error = result.stderr.splitlines()[-1]
     for detail in (source.name, option, first, second, "conflicting values", "Keep one value"):
         assert detail in error, result.stderr
+
+
+@pytest.mark.parametrize(("flag", "first", "second", "first_column", "second_column"), [
+    ("--month-column", "Month", "MONTH", 1, 2),
+    ("--sales-column", "Net Sales", "NET SALES", 3, 4),
+])
+def test_pos_budget_rejects_repeated_mappings_to_distinct_exact_headers(
+    tmp_path, flag, first, second, first_column, second_column,
+):
+    source = tmp_path / "two-exports.csv"
+    source.write_text("Month,MONTH,Net Sales,NET SALES\n" + "".join(
+        f"2023-{month:02d},2024-{month:02d},{1000 if month == 1 else 2000},9000\n"
+        for month in range(1, 13)
+    ), encoding="utf-8")
+    if flag == "--month-column":
+        other_flag, other_header = "--sales-column", "Net Sales"
+    else:
+        other_flag, other_header = "--month-column", "Month"
+
+    result = _run_budget(tmp_path, source, options=(other_flag, other_header, flag, first, flag, second))
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    for detail in ("line 1", f"column {first_column} ({first!r})", f"column {second_column} ({second!r})",
+                   f"conflicting values for {flag}", "Keep one value"):
+        assert detail in result.stderr
 
 
 def test_pos_budget_preserves_output_with_repeated_equivalent_options(tmp_path):
@@ -684,8 +765,8 @@ def _run_location_budget(directory, source=LOCATION_SALES, plan=LOCATION_PLAN, o
     return subprocess.run(
         [sys.executable, "-m", "data_report.pos_budget", str(source),
          "--location-plan", str(plan), *options],
-        cwd=directory, env=dict(os.environ, PYTHONPATH=str(ROOT)),
-        capture_output=True, text=True, timeout=15,
+        cwd=directory, env=dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8"),
+        capture_output=True, encoding="utf-8", timeout=15,
     )
 
 
@@ -738,7 +819,8 @@ def test_power_query_month_close_example_matches_the_files(tmp_path):
     revised = tmp_path / "month-close-revised.csv"
     assert command[-2:] == ["--output", "output/month-close-revised.csv"]
     subprocess.run([sys.executable, *command[1:-1], str(revised)], cwd=ROOT,
-                   capture_output=True, text=True, check=True, timeout=15)
+                   env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                   capture_output=True, encoding="utf-8", check=True, timeout=15)
 
     # Recompute the documented group and joins without an Excel installation.
     actual = {}
