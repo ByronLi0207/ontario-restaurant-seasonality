@@ -164,7 +164,7 @@ Period,Store ID,Original (CAD),Adjusted (CAD),Change (CAD)
 2027-02,NL-042,50363,50363,0
 ```
 
-The comparison checks that each store's annual budget matches its annual Ontario budget for each plan. Import `Store ID` and `Period` as Text to keep leading zeroes and month labels.
+For a regular plan, the comparison checks each store's annual budget against its Ontario budget. For a revised plan, it checks the signed-off target. Import `Store ID` and `Period` as Text to keep leading zeroes and month labels.
 
 Add `--output output/approval.md` to write a Markdown approval report. It shows the input file names and the review month above the tables. The report includes the group total, group changes in other months, and the annual target check. The store table shows matching planned open days as one count, such as `25` for `NL-042`. A change appears from original to adjusted, such as `24 → 16` for `NL-017`.
 
@@ -185,24 +185,30 @@ python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-pla
 ```text
 Kept 2 closed store-month budgets. All 2 stores match annual targets totaling CAD 1,875,000.
 Open output/location-budget-revision.csv.
+Open output/location-budget-revision-annual.csv.
 ```
 
-The CSV starts with the monthly amounts. Import `Store ID` as Text to keep any leading zeroes.
+### Import the monthly and annual CSVs
+
+The monthly CSV has one row per store and month, including months with zero budgets. Sum `Store budget (CAD)` to get your group total. In Excel, import `Store ID` and `Budget month` as Text to keep leading zeroes and `YYYY-MM`.
 
 ```csv
-Store ID,Budget month,Status,Planned open days,Store budget (CAD),Annual target (CAD),Difference (CAD)
-NL-017,2027-01,Locked,27,85047,,
-NL-017,2027-02,Revised,16,45250,,
+Store ID,Budget month,Status,Planned open days,Store budget (CAD)
+NL-017,2027-01,Locked,27,85047
+NL-017,2027-02,Revised,16,45250
 ```
 
-The annual check rows follow the monthly rows. `Store budget (CAD)` is the sum of the store's monthly budgets on these rows, and `Difference (CAD)` is that sum minus the signed-off target.
+The annual CSV has one row per store. It lists the signed-off target and the sum of the monthly budgets in whole Canadian dollars.
 
 ```csv
-NL-017,2027,Annual check,,1050000,1050000,0
-NL-042,2027,Annual check,,825000,825000,0
+Store ID,Annual target (CAD),Store budget (CAD)
+NL-017,1050000,1050000
+NL-042,825000,825000
 ```
 
-Add `--output output/revision.md` to the revision command for a Markdown handoff with the inputs and units above the monthly and annual tables. To review changes against the approved budget, use the revised CSV with the existing comparison command.
+Use `--output budgets.csv` to choose the monthly path. The annual CSV will be `budgets-annual.csv` in the same folder. Keep both CSVs together with matching names so the comparison can verify the revised annual totals. For a single Markdown handoff with inputs and units above both tables, use `--output output/revision.md` instead.
+
+To review February against the approved budget, pass the revised monthly CSV to the comparison command.
 
 ```sh
 python3 -m data_report.pos_budget examples/location-budget-original.csv --compare-with output/location-budget-revision.csv --budget-month 2027-02 --output output/revision-approval.md
@@ -213,6 +219,8 @@ The 2027-02 group budget falls by CAD 21,070, from CAD 116,683 to CAD 95,613.
 Open output/revision-approval.md.
 Annual targets stay the same and total CAD 1,875,000.
 ```
+
+To combine January actuals with the approved and revised budgets in Excel, [build a month-close table in Power Query](pos-power-query.md#build-a-month-close-table).
 
 ## Read or rebuild the report
 

@@ -103,3 +103,29 @@ def test_budget_comparison_example_matches_the_guide(tmp_path):
     expected_csv = section.split("```csv\n", 1)[1].split("```", 1)[0]
     comparison = (tmp_path / "output/location-budget-comparison.csv").read_text(encoding="utf-8-sig")
     assert comparison == expected_csv
+
+
+def test_budget_revision_and_approval_examples_match_the_guide(tmp_path):
+    guide = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
+    section = guide.split("## Revise a budget after month close\n", 1)[1].split("\n## ", 1)[0]
+    commands = re.findall(r"```sh\n(.*?)```", section, re.DOTALL)
+    console = re.findall(r"```text\n(.*?)```", section, re.DOTALL)
+    assert len(commands) == len(console) == 2
+    (tmp_path / "examples").mkdir()
+    for command_text, expected in zip(commands, console):
+        command = shlex.split(command_text)
+        assert command[:3] == ["python3", "-m", "data_report.pos_budget"]
+        for filename in (arg for arg in command if arg.startswith("examples/")):
+            shutil.copyfile(ROOT / filename, tmp_path / filename)
+        result = subprocess.run(
+            [sys.executable, "-S", *command[1:]], cwd=tmp_path,
+            env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True, check=True,
+        )
+        assert result.stdout.replace("\\", "/") == expected
+        assert result.stderr == ""
+
+    monthly_excerpt, annual_excerpt = re.findall(r"```csv\n(.*?)```", section, re.DOTALL)
+    monthly = (tmp_path / "output/location-budget-revision.csv").read_text(encoding="utf-8-sig")
+    annual = (tmp_path / "output/location-budget-revision-annual.csv").read_text(encoding="utf-8-sig")
+    assert monthly.startswith(monthly_excerpt)
+    assert annual == annual_excerpt

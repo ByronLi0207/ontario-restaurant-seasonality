@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from data_report import pos_budget
+
 
 ROOT = Path(__file__).resolve().parents[1]
 MONTHS = range(1, 13)
@@ -70,14 +72,17 @@ def test_revision_matches_hand_calculated_budgets_in_a_non_utf8_locale(tmp_path,
     assert result.stdout.replace("\\", "/").splitlines() == [
         "Kept 2 closed store-month budgets. All 2 stores match annual targets totaling CAD 21,758.",
         "Open output/location-budget-revision.csv.",
+        "Open output/location-budget-revision-annual.csv.",
     ]
     assert result.stderr == ""
     output = tmp_path / "output/location-budget-revision.csv"
-    assert list(output.parent.iterdir()) == [output]
+    annual = output.with_name("location-budget-revision-annual.csv")
+    assert set(output.parent.iterdir()) == {output, annual}
     assert output.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert annual.read_bytes().startswith(b"\xef\xbb\xbf")
     header, *rows = _read_csv(output)
-    assert header == ["Store ID", "Budget month", "Status", "Planned open days", "Store budget (CAD)",
-                      "Annual target (CAD)", "Difference (CAD)"]
+    assert header == ["Store ID", "Budget month", "Status", "Planned open days", "Store budget (CAD)"]
+    assert len(rows) == 24
 
     # Multiply February, March and May daily rates by planned days. The resulting
     # ratios are 2:8:3 and 4:2:1. Apply them to the balances of 12,004 and 6,504.
@@ -89,11 +94,11 @@ def test_revision_matches_hand_calculated_budgets_in_a_non_utf8_locale(tmp_path,
     for index, (key, budget, days) in enumerate(zip(STORE_IDS, expected_budgets, expected_days)):
         for month, row in enumerate(rows[12 * index:12 * (index + 1)], start=1):
             assert row == [key, f"2027-{month:02d}", "Locked" if month == 1 else "Revised",
-                           str(days.get(month, 0)), str(budget.get(month, 0)), "", ""]
+                           str(days.get(month, 0)), str(budget.get(month, 0))]
         assert sum(int(row[4]) for row in rows[12 * index:12 * (index + 1)]) == expected_targets[index]
-    assert rows[24:] == [
-        [key, "2027", "Annual check", "", str(target), str(target), "0"]
-        for key, target in zip(STORE_IDS, expected_targets)
+    assert _read_csv(annual) == [
+        ["Store ID", "Annual target (CAD)", "Store budget (CAD)"],
+        *[[key, str(target), str(target)] for key, target in zip(STORE_IDS, expected_targets)],
     ]
 
 
@@ -132,7 +137,7 @@ def test_revision_can_lock_zero_and_uses_signed_target_instead_of_plan_target(tm
     assert rows[1][4] == "2401"
     assert rows[2][4] == "9603"
     assert rows[4][2:5] == ["Locked", "7", "0"]
-    assert rows[24][4:] == ["13254", "13254", "0"]
+    assert _read_csv(tmp_path / "output/location-budget-revision-annual.csv")[1] == [STORE_IDS[0], "13254", "13254"]
 
 
 @pytest.mark.parametrize(("restaurant_format", "expected"), [
@@ -200,8 +205,8 @@ def test_revision_accepts_an_empty_close_file_and_no_remaining_budget(tmp_path, 
     assert result.returncode == 0, result.stderr
     _, *rows = _read_csv(tmp_path / "output/location-budget-revision.csv")
     assert all(row[2:5] == ["Revised", "0", "0"] for row in rows[:12])
-    assert rows[24][4:] == ["0", "0", "0"]
-    assert sum(int(row[4]) for row in rows[12:24]) == 8504
+    assert _read_csv(tmp_path / "output/location-budget-revision-annual.csv")[1] == [STORE_IDS[0], "0", "0"]
+    assert sum(int(row[4]) for row in rows[12:]) == 8504
 
 
 @pytest.mark.parametrize(("file_index", "new_row", "column", "hint"), [
@@ -281,11 +286,19 @@ def test_revision_requires_both_close_inputs_an_opening_plan_and_a_supported_for
     assert not list(tmp_path.iterdir())
 
 
-def test_revision_does_not_overwrite_its_inputs(tmp_path, exports):
+@pytest.mark.parametrize("annual_collision", [False, True])
+def test_revision_does_not_overwrite_its_inputs(tmp_path, exports, annual_collision):
     closed = exports[2]
     before = closed.read_bytes()
+    output = closed
+    if annual_collision:
+        renamed = closed.with_name("revision-annual.csv")
+        closed.rename(renamed)
+        closed = renamed
+        exports = (*exports[:2], closed, exports[3])
+        output = closed.with_name("revision.csv")
 
-    result = _run_revision(tmp_path, exports, ("--output", closed.name))
+    result = _run_revision(tmp_path, exports, ("--output", output.name))
 
     assert result.returncode == 1
     assert result.stdout == ""
@@ -293,7 +306,32 @@ def test_revision_does_not_overwrite_its_inputs(tmp_path, exports):
     assert closed.read_bytes() == before
 
 
-def test_revision_csv_compares_with_an_existing_plan_and_checks_its_annual_row(tmp_path, exports):
+def test_revision_preserves_its_pair_when_monthly_replace_fails(tmp_path, exports, monkeypatch, capsys):
+    output = tmp_path / "revision.csv"
+    annual = tmp_path / "revision-annual.csv"
+    before = b"previous monthly budget", b"previous annual budget"
+    for path, payload in zip((output, annual), before):
+        path.write_bytes(payload)
+
+    replace = Path.replace
+
+    def fail_monthly_replace(path, destination):
+        if destination == output:
+            raise PermissionError("Monthly file is open in another application.")
+        return replace(path, destination)
+
+    monkeypatch.setattr(Path, "replace", fail_monthly_replace)
+    sales, plan, closed, targets = map(str, exports)
+    assert pos_budget.main([sales, "--location-plan", plan, "--closed-months", closed, "--annual-targets",
+                            targets, "--output", str(output)]) == 1
+    result = capsys.readouterr()
+    assert result.out == ""
+    assert "Monthly file is open" in result.err
+    assert (output.read_bytes(), annual.read_bytes()) == before
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_revision_csv_compares_with_an_existing_plan_and_checks_its_annual_totals(tmp_path, exports, legacy):
     approved = tmp_path / "approved.csv"
     approved_budgets = ({1: 1250, 2: 1947, 3: 7287, 5: 2770}, {1: 2000, 2: 3717, 3: 1858, 5: 929})
     rows = [["Store ID", "Budget month", "Store budget (CAD)", "Ontario budget (CAD)"]]
@@ -305,6 +343,16 @@ def test_revision_csv_compares_with_an_existing_plan_and_checks_its_annual_row(t
     revised = tmp_path / "revision.csv"
     revision = _run_revision(tmp_path, exports, ("--output", revised.name))
     assert revision.returncode == 0, revision.stderr
+    annual = tmp_path / "revision-annual.csv"
+    if legacy:
+        header, *monthly = _read_csv(revised)
+        _, *targets = _read_csv(annual)
+        _write_csv(revised, [
+            [*header, "Annual target (CAD)", "Difference (CAD)"],
+            *[[*row, "", ""] for row in monthly],
+            *[[key, "2027", "Annual check", "", actual, target, 0] for key, target, actual in targets],
+        ])
+        annual.unlink()
 
     options = [approved.name, "--compare-with", revised.name, "--budget-month", "2027-02"]
     result = _run_pos(tmp_path, options)
@@ -322,15 +370,54 @@ def test_revision_csv_compares_with_an_existing_plan_and_checks_its_annual_row(t
     report = (tmp_path / "approval.md").read_text(encoding="utf-8")
     assert "| 2027-03 | 9,145 | 9,245 | 100 |" in report
     assert "| 2027-01 |" not in report
+    if not legacy:
+        assert annual.name in report.split("|", 1)[0]
+        previous_annual = annual.read_bytes()
+        collision = _run_pos(tmp_path, [*options, "--output", annual.name])
+        assert collision.returncode == 1
+        assert "output would replace an input file" in collision.stderr
+        assert annual.read_bytes() == previous_annual
 
-    rows = _read_csv(revised)
-    rows[-2][5] = "13255"
-    _write_csv(revised, rows)
+    source = revised if legacy else annual
+    rows = _read_csv(source)
+    rows[-2][5 if legacy else 1] = "13255"
+    _write_csv(source, rows)
     previous = output.read_bytes()
     invalid = _run_pos(tmp_path, options)
 
     assert invalid.returncode == 1
     assert invalid.stdout == ""
-    assert revised.name in invalid.stderr
+    assert source.name in invalid.stderr
     assert "annual" in invalid.stderr.lower()
     assert output.read_bytes() == previous
+
+
+@pytest.mark.parametrize(("problem", "hint"), [
+    ("missing file", "keep it beside the monthly CSV"),
+    ("wrong total", "column 3"),
+    ("repeated store", "duplicate annual check"),
+    ("wrong store", "absent from the monthly budget"),
+    ("missing store", "missing annual checks"),
+])
+def test_comparison_requires_the_matching_annual_csv(tmp_path, exports, problem, hint):
+    revision = _run_revision(tmp_path, exports, ("--output", "revised.csv"))
+    assert revision.returncode == 0, revision.stderr
+    annual = tmp_path / "revised-annual.csv"
+    header, first, second = _read_csv(annual)
+    if problem == "missing file":
+        annual.unlink()
+    elif problem == "wrong total":
+        _write_csv(annual, [header, [*first[:2], "9999"], second])
+    elif problem == "repeated store":
+        _write_csv(annual, [header, first, second, first])
+    elif problem == "wrong store":
+        _write_csv(annual, [header, first, ["extra", *second[1:]]])
+    else:
+        _write_csv(annual, [header, second])
+
+    result = _run_pos(tmp_path, ["revised.csv", "--compare-with", "revised.csv", "--budget-month", "2027-02"])
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert annual.name in result.stderr
+    assert hint.casefold() in result.stderr.casefold()
+    assert not (tmp_path / "output").exists()

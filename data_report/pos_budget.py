@@ -35,8 +35,8 @@ _LOCATION_ANNUAL_HEADERS = ("Store ID", "Annual target (CAD)", "Store budget (CA
 _COMPARISON_AMOUNTS = ("Original (CAD)", "Adjusted (CAD)", "Change (CAD)")
 _REVISION_HEADERS = (
     "Store ID", "Budget month", "Status", "Planned open days", "Store budget (CAD)",
-    "Annual target (CAD)", "Difference (CAD)",
 )
+_REVISION_ANNUAL_HEADERS = ("Store ID", "Annual target (CAD)", "Store budget (CAD)")
 _FORMAT_NAMES = {"full_service": "Full service", "limited_service": "Limited service"}
 
 
@@ -510,7 +510,11 @@ def _location_budget_rows(history_year, stores, plan_year, plans, benchmarks):
         yield monthly_rows, annual_row
 
 
-def _write_location_budget(output, annual_output, store_rows):
+def _annual_budget_path(output):
+    return output.with_name(f"{output.stem}-annual.csv")
+
+
+def _write_location_budget(output, annual_output, store_rows, monthly_headers, annual_headers):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".budget-", dir=output.parent) as scratch:
         pending_monthly = Path(scratch) / output.name
@@ -519,8 +523,8 @@ def _write_location_budget(output, annual_output, store_rows):
                 pending_annual.open("w", encoding="utf-8-sig", newline="") as annual_stream:
             monthly_writer = csv.writer(monthly_stream)
             annual_writer = csv.writer(annual_stream)
-            monthly_writer.writerow(_LOCATION_HEADERS)
-            annual_writer.writerow(_LOCATION_ANNUAL_HEADERS)
+            monthly_writer.writerow(monthly_headers)
+            annual_writer.writerow(annual_headers)
             for monthly_rows, annual_row in store_rows:
                 monthly_writer.writerows(monthly_rows)
                 annual_writer.writerow(annual_row)
@@ -550,7 +554,7 @@ def _write_location_budget(output, annual_output, store_rows):
 
 
 def _build_location_budget(sales_csv, plan, output, details):
-    annual_output = output.with_name(f"{output.stem}-annual.csv")
+    annual_output = _annual_budget_path(output)
     try:
         inputs = sales_csv.resolve(), plan.resolve()
         for path in (output, annual_output):
@@ -563,7 +567,7 @@ def _build_location_budget(sales_csv, plan, output, details):
         snapshot = Path(__file__).resolve().parents[1] / "data"
         benchmarks = analyze(load_snapshot(snapshot).sales)
         rows = _location_budget_rows(history_year, stores, plan_year, plans, benchmarks)
-        overwritten = _write_location_budget(output, annual_output, rows)
+        overwritten = _write_location_budget(output, annual_output, rows, _LOCATION_HEADERS, _LOCATION_ANNUAL_HEADERS)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
@@ -642,36 +646,29 @@ def _read_closed_budgets(path, year, targets):
     return closed
 
 
-def _write_budget_revision(output, year, history_year, inputs, monthly, annual, summary):
+def _write_revision_markdown(output, year, history_year, inputs, store_rows, summary):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".budget-revision-", dir=output.parent) as scratch:
         pending = Path(scratch) / output.name
-        if output.suffix.lower() == ".csv":
-            with pending.open("w", encoding="utf-8-sig", newline="") as stream:
-                writer = csv.writer(stream)
-                writer.writerow(_REVISION_HEADERS)
-                writer.writerows((*row, "", "") for row in monthly)
-                writer.writerows((key, f"{year:04d}", "Annual check", "", actual, target, actual - target)
-                                 for key, target, actual in annual)
-        else:
-            with pending.open("w", encoding="utf-8", newline="\n") as stream:
-                pos, plan, closed, targets = (_comparison_markdown(path.name) for path in inputs)
-                print(f"# Budget revision for {year:04d}\n", file=stream)
-                print(f"{summary}\n", file=stream)
-                print("Amounts are in whole Canadian dollars. Difference is store budget minus annual target.", file=stream)
-                print(f"POS history for {history_year:04d} is {pos}. The opening plan is {plan}. "
-                      f"Closed budgets are from {closed}. Signed-off targets are from {targets}.", file=stream)
-                print("Remaining budgets use historical sales per open day and planned open days. "
-                      "A reopening uses a scaled 2022–2025 Ontario rate.", file=stream)
-                print("\n| Store ID | Month | Status | Planned open days | Store budget |\n"
-                      "| --- | --- | --- | ---: | ---: |", file=stream)
+        with pending.open("w", encoding="utf-8", newline="\n") as stream:
+            pos, plan, closed, targets = (_comparison_markdown(path.name) for path in inputs)
+            print(f"# Budget revision for {year:04d}\n", file=stream)
+            print(f"{summary}\n", file=stream)
+            print("Amounts are in whole Canadian dollars. Difference is store budget minus annual target.", file=stream)
+            print(f"POS history for {history_year:04d} is {pos}. The opening plan is {plan}. "
+                  f"Closed budgets are from {closed}. Signed-off targets are from {targets}.", file=stream)
+            print("Remaining budgets use historical sales per open day and planned open days. "
+                  "A reopening uses a scaled 2022–2025 Ontario rate.", file=stream)
+            print("\n| Store ID | Month | Status | Planned open days | Store budget |\n"
+                  "| --- | --- | --- | ---: | ---: |", file=stream)
+            for monthly, _ in store_rows:
                 for key, period, status, days, budget in monthly:
                     print(f"| {_comparison_markdown(key)} | {period} | {status} | {days} | {budget:,} |", file=stream)
-                print("\n## Annual target check\n", file=stream)
-                print("| Store ID | Annual target | Store budget | Difference |\n"
-                      "| --- | ---: | ---: | ---: |", file=stream)
-                for key, target, actual in annual:
-                    print(f"| {_comparison_markdown(key)} | {target:,} | {actual:,} | {actual - target:,} |", file=stream)
+            print("\n## Annual target check\n", file=stream)
+            print("| Store ID | Annual target | Store budget | Difference |\n"
+                  "| --- | ---: | ---: | ---: |", file=stream)
+            for _, (key, target, actual) in store_rows:
+                print(f"| {_comparison_markdown(key)} | {target:,} | {actual:,} | {actual - target:,} |", file=stream)
         overwritten = output.exists() or output.is_symlink()
         pending.replace(output)
     return overwritten
@@ -679,19 +676,22 @@ def _write_budget_revision(output, year, history_year, inputs, monthly, annual, 
 
 def _revise_location_budget(sales_csv, plan, closed_csv, targets_csv, output, details):
     inputs = sales_csv, plan, closed_csv, targets_csv
+    annual_output = _annual_budget_path(output) if output.suffix.lower() == ".csv" else None
+    outputs = (output, annual_output) if annual_output is not None else (output,)
     try:
-        if output.resolve() in {path.resolve() for path in inputs}:
-            raise ValueError(f"{output}: output would replace an input file. Choose a different --output path.")
-        if output.is_dir():
-            raise ValueError(f"{output}: output path is a directory. Choose a different --output path.")
+        source_paths = {path.resolve() for path in inputs}
+        for path in outputs:
+            if path.resolve() in source_paths:
+                raise ValueError(f"{path}: output would replace an input file. Choose a different --output path.")
+            if path.is_dir():
+                raise ValueError(f"{path}: output path is a directory. Choose a different --output path.")
         history_year, stores = _read_location_sales(sales_csv)
         year, plans = _read_location_plan(plan, stores, revision=True)
         targets = _read_annual_targets(targets_csv, plans)
         closed = _read_closed_budgets(closed_csv, year, targets)
         snapshot = Path(__file__).resolve().parents[1] / "data"
         benchmarks = analyze(load_snapshot(snapshot).sales)
-        monthly = []
-        annual = []
+        store_rows = []
         for key in sorted(plans):
             series, _, planned_days = plans[key]
             sales, days_open = stores[key]
@@ -708,31 +708,75 @@ def _revise_location_budget(sales_csv, plan, closed_csv, targets_csv, output, de
                 shares, _, _ = _daily_budget(benchmarks[series], sales, days_open, unlocked_days)
                 revised = allocate_annual_budget(shares, remaining)
             revised.update(locked)
+            monthly = []
             for month in MONTHS:
                 status = "Locked" if month in locked else "Revised"
                 monthly.append((key, f"{year:04d}-{month:02d}", status, planned_days[month], revised[month]))
-            annual.append((key, target, sum(revised.values())))
+            store_rows.append((monthly, (key, target, sum(revised.values()))))
         count_locked = sum(len(months) for months in closed.values())
         locked_label = "budget" if count_locked == 1 else "budgets"
-        count_stores = len(annual)
+        count_stores = len(store_rows)
         check = "The store matches its annual target of" if count_stores == 1 else (
             f"All {count_stores} stores match annual targets totaling"
         )
-        summary = f"Kept {count_locked} closed store-month {locked_label}. {check} CAD {sum(row[1] for row in annual):,}."
-        overwritten = _write_budget_revision(output, year, history_year, inputs, monthly, annual, summary)
+        total = sum(target for target, _ in targets.values())
+        summary = f"Kept {count_locked} closed store-month {locked_label}. {check} CAD {total:,}."
+        if annual_output is None:
+            replaced = _write_revision_markdown(output, year, history_year, inputs, store_rows, summary)
+            overwritten = [output] if replaced else []
+        else:
+            overwritten = _write_location_budget(output, annual_output, store_rows, _REVISION_HEADERS, _REVISION_ANNUAL_HEADERS)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
 
     print(summary)
-    print(f"Open {output}.", flush=True)
+    for path in outputs:
+        print(f"Open {path}.", flush=True)
     if overwritten:
-        print(f"Overwrote {output}. Use --output to keep separate revisions.", file=sys.stderr)
+        print(f"Overwrote {', '.join(map(str, overwritten))}. Use --output to keep separate revisions.", file=sys.stderr)
     if details:
         print("Closed budgets stay fixed. Each unlocked month's historical sales per open day is weighted by "
               "its planned open days. Reopenings use scaled Ontario rates. After rounding down, remaining dollars "
               "go to the largest fractional amounts, with ties going to earlier months.", file=sys.stderr)
     return 0
+
+
+def _check_revision_total(key, total, actual, target, actual_cell, target_cell):
+    if total != actual or total != target:
+        cell = actual_cell if total != actual else target_cell
+        raise ValueError(f"{cell}: store {key!r} totals CAD {total:,} in its monthly rows. "
+                         f"The annual check shows CAD {actual:,} against a target of CAD {target:,}. "
+                         "Rebuild the revised budget from its signed-off targets.")
+
+
+def _read_revision_annual(path, budgets):
+    try:
+        with _csv_input(path) as (records, header_line, header):
+            location = _location_column(header, header_line)
+            amount = _column(header, header_line, "Annual target (CAD)")
+            store_amount = _column(header, header_line, "Store budget (CAD)")
+            targets = {}
+            for line, row in _sized_rows(records, header):
+                key_cell = _cell(line, location, header[location])
+                key = _location_key(row, location, key_cell)
+                if key not in budgets:
+                    raise ValueError(f"{key_cell}: store {key!r} is absent from the monthly budget. Use its matching annual check.")
+                if key in targets:
+                    raise ValueError(f"{key_cell}: duplicate annual check for store {key!r}. Keep one check per store.")
+                actual_cell = _cell(line, store_amount, header[store_amount])
+                target_cell = _cell(line, amount, header[amount])
+                actual = _revision_dollars(row[store_amount].strip(), actual_cell)
+                target = _revision_dollars(row[amount].strip(), target_cell)
+                _check_revision_total(key, sum(budgets[key].values()), actual, target, actual_cell, target_cell)
+                targets[key] = target
+            if budgets.keys() - targets.keys():
+                id_header = _cell(header_line, location, header[location])
+                missing = ", ".join(repr(key) for key in sorted(budgets.keys() - targets.keys()))
+                raise ValueError(f"{id_header}: missing annual checks for {missing}. Rebuild the revised budget.")
+    except FileNotFoundError as error:
+        raise ValueError(f"{path}: missing annual check file. Keep it beside the monthly CSV or rebuild the revised budget.") from error
+    return targets
 
 
 def _read_comparison_budget(path, year, original_stores=None, *, days_month=None):
@@ -743,13 +787,16 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
         ontario_amount = _column(header, header_line, "Ontario budget (CAD)", required=False)
         monthly_amounts = [store_amount]
         annual_amount = None
+        annual_path = None
         if ontario_amount is not None:
             monthly_amounts.append(ontario_amount)
         else:
             annual_amount = _column(header, header_line, "Annual target (CAD)", required=False)
-            if annual_amount is None:
+            status = _column(header, header_line, "Status", required=annual_amount is not None)
+            if status is None:
                 _column(header, header_line, "Ontario budget (CAD)")
-            status = _column(header, header_line, "Status")
+            if annual_amount is None:
+                annual_path = _annual_budget_path(path)
         days_column = _column(header, header_line, "Planned open days", required=False) if days_month else None
         budgets = {}
         targets = {}
@@ -806,16 +853,14 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
             raise ValueError(f"{period_header}: no monthly rows for store {key!r}. Use all 12 months for each store.")
         for key, by_month in budgets.items():
             _require_location_months(by_month, year, key, period_header, "Use all 12 months for each store.")
+            if annual_path is not None:
+                continue
             total = sum(by_month.values())
             if annual_amount is not None:
                 if key not in annual_checks:
                     raise ValueError(f"{id_header}: missing annual check for store {key!r}. Rebuild the revised budget.")
                 actual, actual_cell, target_cell = annual_checks[key]
-                if total != actual or total != targets[key]:
-                    cell = actual_cell if total != actual else target_cell
-                    raise ValueError(f"{cell}: store {key!r} totals CAD {total:,} in its monthly rows. "
-                                     f"The annual check shows CAD {actual:,} against a target of CAD {targets[key]:,}. "
-                                     "Rebuild the revised budget from its signed-off targets.")
+                _check_revision_total(key, total, actual, targets[key], actual_cell, target_cell)
                 continue
             if total != targets[key]:
                 cell = _cell(header_line, store_amount, header[store_amount])
@@ -823,7 +868,9 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
                     f"{cell}: store {key!r} totals CAD {total:,} but its Ontario budget totals CAD {targets[key]:,}. "
                     "Rebuild the monthly budget from its opening plan."
                 )
-    return budgets, targets, days, annual_amount is not None
+    if annual_path is not None:
+        targets = _read_revision_annual(annual_path, budgets)
+    return budgets, targets, days, annual_amount is not None or annual_path is not None, annual_path
 
 
 def _comparison_markdown(value):
@@ -839,7 +886,7 @@ def _comparison_source_names(original, adjusted):
     return original.name, adjusted.name
 
 
-def _write_comparison(output, source_names, month, selected, group, other_months, annual, revised):
+def _write_comparison(output, source_names, month, selected, group, other_months, annual, revised, annual_sources):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".budget-comparison-", dir=output.parent) as scratch:
         pending = Path(scratch) / output.name
@@ -854,6 +901,9 @@ def _write_comparison(output, source_names, month, selected, group, other_months
                 print(f"# Budget comparison for {month}\n", file=stream)
                 print(f"Original file is {original_name}. Adjusted file is {adjusted_name}. "
                       "Amounts are in whole Canadian dollars. Change is adjusted minus original.", file=stream)
+                if annual_sources:
+                    annual_files = ", ".join(map(_comparison_markdown, annual_sources))
+                    print(f"Separate annual checks are in {annual_files}.", file=stream)
                 header = "| Store ID | Original | Adjusted | Change |"
                 rule = "| --- | ---: | ---: | ---: |"
                 show_days = any(before_days or after_days for _, _, _, before_days, after_days in selected)
@@ -880,8 +930,12 @@ def _write_comparison(output, source_names, month, selected, group, other_months
                 else:
                     print("The group budget stays the same in the other months.", file=stream)
                 print(f"\n## {month[:4]} annual target check\n", file=stream)
-                target_source = "recorded in its budget file" if revised else "from its Ontario budget"
-                print(f"Each annual store total matches the target {target_source}.\n", file=stream)
+                if annual_sources:
+                    print("Each annual store total matches its target. Revisions use signed-off targets. "
+                          "Regular budgets use their Ontario totals.\n", file=stream)
+                else:
+                    target_source = "recorded in its budget file" if revised else "from its Ontario budget"
+                    print(f"Each annual store total matches the target {target_source}.\n", file=stream)
                 print("| Store ID | Original | Adjusted | Change | Annual check |\n"
                       "| --- | ---: | ---: | ---: | --- |", file=stream)
                 for key, before, after, check in annual:
@@ -901,12 +955,15 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
         year, month = selected_date.year, selected_date.month
         month_label = f"{year:04d}-{month:02d}"
         days_month = month if output.suffix.lower() == ".md" else None
-        before, original_targets, original_days, original_revised = _read_comparison_budget(
+        before, original_targets, original_days, original_revised, original_annual = _read_comparison_budget(
             original, year, days_month=days_month,
         )
-        after, adjusted_targets, adjusted_days, adjusted_revised = _read_comparison_budget(
+        after, adjusted_targets, adjusted_days, adjusted_revised, adjusted_annual = _read_comparison_budget(
             adjusted, year, before, days_month=days_month,
         )
+        annual_paths = original_annual, adjusted_annual
+        if any(path is not None and output.resolve() == path.resolve() for path in annual_paths):
+            raise ValueError(f"{output}: output would replace an input file. Choose a different --output path.")
         revised = original_revised or adjusted_revised
         group_months = {m: (sum(store[m] for store in before.values()), sum(store[m] for store in after.values()))
                         for m in MONTHS}
@@ -921,7 +978,11 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
         annual_before, annual_after = sum(original_targets.values()), sum(adjusted_targets.values())
         annual.append(("", annual_before, annual_after, "Store targets changed" if changed_targets else "Target unchanged"))
         source_names = _comparison_source_names(original, adjusted)
-        overwritten = _write_comparison(output, source_names, month_label, selected, group, other_months, annual, revised)
+        annual_sources = [_annual_budget_path(Path(name)).as_posix()
+                          for name, path in zip(source_names, annual_paths) if path is not None]
+        overwritten = _write_comparison(
+            output, source_names, month_label, selected, group, other_months, annual, revised, annual_sources,
+        )
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
@@ -947,7 +1008,10 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
     if overwritten:
         print(f"Overwrote {output}. Use --output to keep separate comparisons.", file=sys.stderr)
     if details:
-        target_source = "the target recorded in the budget file" if revised else "the sum of its monthly Ontario budgets"
+        if annual_sources:
+            target_source = "its signed-off target for a revision or its Ontario budget total for a regular plan"
+        else:
+            target_source = "the target recorded in the budget file" if revised else "the sum of its monthly Ontario budgets"
         print("Change is adjusted minus original. For each store and plan, the annual check compares "
               f"the sum of its monthly store budgets with {target_source}.", file=sys.stderr)
     return 0
@@ -987,8 +1051,8 @@ def main(argv=None):
     ]
     output_option = parser.add_argument("--output", action="append", type=Path, metavar="FILE",
                                         help="Monthly CSV path for --location-plan. Use CSV or Markdown with "
-                                             "--closed-months or --compare-with. A regular location plan "
-                                             "writes its annual check to a separate file ending in -annual.csv.")
+                                             "--closed-months or --compare-with. A location budget CSV "
+                                             "has a separate annual check file ending in -annual.csv.")
     parser.add_argument("--details", action="store_true", help="Explain the budget basis on standard error.")
     args = parser.parse_args(argv)
     for option in monthly_options + location_options + revision_options + comparison_options + [output_option]:

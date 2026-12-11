@@ -1,5 +1,6 @@
 import csv
 import os
+import shlex
 import subprocess
 import sys
 from calendar import monthrange
@@ -603,6 +604,51 @@ def test_power_query_examples_join_to_the_budget_input(tmp_path):
     assert result.stdout.splitlines()[0] == (
         "Split CAD 1,875,000 across 12 months for 2 stores using sales per open day."
     )
+
+
+def test_power_query_month_close_example_matches_the_files(tmp_path):
+    guide = (ROOT / "docs/pos-power-query.md").read_text(encoding="utf-8")
+    example = guide.split("## Build a month-close table\n", 1)[1]
+    command = shlex.split(example.split("```sh\n", 1)[1].split("```", 1)[0])
+    revised = tmp_path / "month-close-revised.csv"
+    assert command[-2:] == ["--output", "output/month-close-revised.csv"]
+    subprocess.run([sys.executable, *command[1:-1], str(revised)], cwd=ROOT,
+                   capture_output=True, text=True, check=True, timeout=15)
+
+    # Recompute the documented group and joins without an Excel installation.
+    actual = {}
+    with (ROOT / "examples/month-close-actuals.csv").open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.reader(stream)
+        assert [" ".join(header.lower().split()) for header in next(rows)] == [
+            "date", "location id", "net sales", "net orders",
+        ]
+        for day, store, amount, orders in (row for row in rows if row):
+            parsed = datetime.strptime(day, "%m/%d/%Y").date() if "/" in day else date.fromisoformat(day)
+            assert (parsed.year, parsed.month) == (2027, 1)
+            assert int(orders) > 0
+            actual[store] = actual.get(store, Decimal(0)) + Decimal(amount.replace(",", ""))
+
+    def budget_by_store_month(path):
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            return {(row["Store ID"], row["Budget month"]): int(row["Store budget (CAD)"])
+                    for row in csv.DictReader(stream)}
+
+    with (ROOT / "examples/month-close-stores.csv").open(encoding="utf-8-sig", newline="") as stream:
+        roster = {row["Store ID"]: row["Store name"] for row in csv.DictReader(stream)}
+    approved = budget_by_store_month(ROOT / "examples/location-budget-original.csv")
+    adjusted = budget_by_store_month(revised)
+    assert set(actual) == set(roster) == {store for store, month in approved if month == "2027-01"}
+    assert len(adjusted) == 24
+
+    table = []
+    for store, sales in sorted(actual.items()):
+        closed_budget = approved[store, "2027-01"]
+        assert adjusted[store, "2027-01"] == closed_budget
+        next_month = store, "2027-02"
+        table.append(f"| {store} | {roster[store]} | {sales:,.2f} | {closed_budget:,} | "
+                     f"{sales - closed_budget:,.2f} | {approved[next_month]:,} | {adjusted[next_month]:,} |")
+    assert [line for line in example.splitlines() if line.startswith("| NL-")] == table
+    assert sum(actual.values()) - sum(approved[store, "2027-01"] for store in actual) == Decimal("61.71")
 
 
 def test_location_budget_matches_independent_calculation_and_annual_check(tmp_path):
