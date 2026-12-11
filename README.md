@@ -39,7 +39,7 @@ Run these commands from the repository root after cloning.
 
 | Task | Command |
 | --- | --- |
-| [Budget with real beverage receipts](docs/case-austin-receipts.md#use-the-bundled-receipts) | `python3 -m data_report.pos_budget --help` |
+| [Budget with real beverage receipts](docs/case-austin-receipts.md#use-the-bundled-receipts) | `python3 -m data_report.pos_budget examples/austin-2025-cad.csv --series full_service --annual-budget-cad 3549006 > austin-budget.csv` |
 | [Rebuild the Ontario report](docs/usage.md#read-or-rebuild-the-report) | `uv run --locked python -m data_report --report --snapshot` |
 
 The [usage guide](docs/usage.md) has full commands and example output.
