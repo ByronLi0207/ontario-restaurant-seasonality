@@ -187,6 +187,13 @@ NL-017,1050000,1050000,1050000
 
 Both budgets use the planned open days. If a store was closed for a whole month in the sales records, it has no sales per open day for that month. If the store plans to open that month, the tool scales Ontario's daily rate to the store's past sales. Each run recalculates all 12 months. Saving to the same path replaces the earlier CSV, including any manual edits.
 
+When a combined export has no `Trading Day` column, use `Open/Closed` with `Open`, `Closed`, `1`, or `0` and leave unnamed columns empty. This command makes a sample with word statuses and runs the same monthly and annual budget.
+
+```sh
+sed -e '1s|Trading Day|Open/Closed|' -e 's/,1$/,Open/' -e 's/,0$/,Closed/' examples/multi-location-pos.csv > daily-status.csv
+python3 -m data_report.pos_budget daily-status.csv --location-plan examples/multi-location-plan.csv
+```
+
 Use `--output budgets.csv` to save the monthly CSV as `budgets.csv` and the annual CSV alongside it as `budgets-annual.csv`. If your IDs have leading zeroes, set `Store ID` to Text before loading. See the [Excel CSV import steps](https://support.microsoft.com/en-us/excel/keeping-leading-zeros-and-large-numbers).
 
 If you keep trading days in a separate ledger, [prepare a daily POS export in Power Query](pos-power-query.md).
@@ -216,6 +223,17 @@ Period,Store ID,Original (CAD),Adjusted (CAD),Change (CAD)
 ```
 
 For a regular plan, the comparison checks each store's annual budget against its Ontario budget. For a revised plan, it checks the signed-off target. Import `Store ID` and `Period` as Text to keep leading zeroes and month labels.
+
+Add `--include-open-days` to a CSV comparison to append `Original planned open days` and `Adjusted planned open days`. Both input budgets must have a whole-number `Planned open days` value for each store in the selected month and empty cells under any unnamed headers.
+
+```sh
+python3 -m data_report.pos_budget examples/location-budget-original.csv --compare-with examples/location-budget-adjusted.csv --budget-month 2027-02 --include-open-days
+```
+
+```csv
+Period,Store ID,Original (CAD),Adjusted (CAD),Change (CAD),Original planned open days,Adjusted planned open days
+2027-02,NL-017,66320,45164,-21156,24,16
+```
 
 Add `--output output/approval.md` to write a Markdown approval report. It shows the input file names and the review month above the tables. The report includes the group total, group changes in other months, and the annual target check. The store table shows matching planned open days as one count, such as `25` for `NL-042`. A change appears from original to adjusted, such as `24 → 16` for `NL-017`.
 
@@ -338,6 +356,13 @@ NL-017,2027-02,16,44993,-171,"Weekday rates for 3 of 16 open days, month average
 
 Use `Store ID`, `Date`, and `Open/Closed` in the dated file. Use `Open` and `Closed` or `1` and `0`. Give every date of each store-month you want to change. The other months use the existing monthly plan.
 You can use the ledger layout `Location ID,Date,Status` for a dated plan. The command reads `Status` when neither `Open/Closed` nor `Trading Day` is present.
+
+Dated plans also accept ISO midnight timestamps without a time zone, such as `2027-02-01T00:00:00.000`, with any unnamed columns left empty. This example exports the sample calendar in that format.
+
+```sh
+sed -E '2,$s/,([0-9-]+),/,\1T00:00:00.000,/' examples/renovation-calendar.csv > renovation-timestamps.csv
+python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-plan examples/multi-location-plan.csv --location-calendar renovation-timestamps.csv
+```
 
 The POS history can use the same daily headers as the month-close command. If any row has zero net sales, add a `Trading Day` or `Open/Closed` column and mark each row as `Open` or `Closed` (`1` or `0`). Include a zero-sales row marked closed for any fully closed history month. If every row has positive sales, the opening status column is optional and each row counts as one open day by default.
 

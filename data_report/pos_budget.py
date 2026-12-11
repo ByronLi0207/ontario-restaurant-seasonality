@@ -143,6 +143,12 @@ def _monthly_column(header, line, requested, default, flag, aliases):
     return _column(header, line, field, flag), False
 
 
+def _check_unnamed_values(line, row, unnamed, fix):
+    for column in unnamed:
+        if row[column].strip():
+            raise ValueError(f"line {line}, column {column + 1}: value under an empty header. {fix}")
+
+
 def _sized_rows(records, header, *, unnamed_value_fix=None):
     unnamed = [column for column, name in enumerate(header) if not name] if unnamed_value_fix else ()
     for line, row in records:
@@ -158,9 +164,8 @@ def _sized_rows(records, header, *, unnamed_value_fix=None):
                 f"line {line}, column {len(header) + 1}: extra field. "
                 "Match the columns in the header and quote amounts with thousands separators."
             )
-        for column in unnamed:
-            if row[column].strip():
-                raise ValueError(f"line {line}, column {column + 1}: value under an empty header. {unnamed_value_fix}")
+        if unnamed:
+            _check_unnamed_values(line, row, unnamed, unnamed_value_fix)
         yield line, row
 
 
@@ -531,14 +536,14 @@ def _read_location_sales(path, *, on_day=None):
         location = _column_from(header, header_line, "Store ID", "Location", "Location ID")
         day = _column_from(header, header_line, "Business Date", "Date")
         amount = _column_from(header, header_line, *_NET_SALES_HEADERS)
-        if on_day is None:
-            trading = _column(header, header_line, "Trading Day")
-        else:
-            trading = _column_from(header, header_line, "Trading Day", "Open/Closed", required=False)
+        trading = _column_from(header, header_line, "Trading Day", "Open/Closed", required=on_day is None)
+        uses_open_closed = trading is not None and _header_name(header[trading]) == "open/closed"
+        word_status = uses_open_closed or on_day is not None
         year = None
         stores = {}
         seen_days = set()
-        for line, row in _sized_rows(records, header):
+        unnamed_value_fix = _UNNAMED_SALES_VALUE_FIX if uses_open_closed and on_day is None else None
+        for line, row in _sized_rows(records, header, unnamed_value_fix=unnamed_value_fix):
             key = _location_key(row, location, _cell(line, location, header[location]))
             date_cell = _cell(line, day, header[day])
             business_date = _location_date(row[day], date_cell)
@@ -561,13 +566,14 @@ def _read_location_sales(path, *, on_day=None):
             if trading is not None:
                 trading_day = row[trading].strip()
                 trading_cell = _cell(line, trading, header[trading])
-                if on_day is not None:
+                if word_status:
                     trading_day = {"open": "1", "closed": "0"}.get(trading_day.casefold(), trading_day)
                 if trading_day not in ("0", "1"):
-                    fix = "Enter Open, Closed, 1, or 0." if on_day is not None else "enter 1 for an open day or 0 for a closed day."
+                    fix = "Enter Open, Closed, 1, or 0." if word_status else "enter 1 for an open day or 0 for a closed day."
                     raise ValueError(f"{trading_cell}: {fix}")
                 if trading_day == "0" and value:
-                    raise ValueError(f"{trading_cell}: positive net sales on a closed day. Correct sales or enter 1.")
+                    fix = "Correct sales or mark the day open." if uses_open_closed else "Correct sales or enter 1."
+                    raise ValueError(f"{trading_cell}: positive net sales on a closed day. {fix}")
             if on_day is not None and trading_day == "1":
                 on_day(key, business_date, value)
             sales, days_open = stores.setdefault(key, ({}, {}))
@@ -944,7 +950,7 @@ def _read_revision_annual(path, budgets):
 _CALENDAR_TARGET_REFERENCE = "the monthly plan total recovered from the recorded changes"
 
 
-def _read_comparison_budget(path, year, original_stores=None, *, days_month=None):
+def _read_comparison_budget(path, year, original_stores=None, *, days_month=None, require_days=False):
     with _csv_input(path) as (records, header_line, header):
         location = _location_column(header, header_line)
         period = _column(header, header_line, "Budget month")
@@ -969,12 +975,15 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
                 target_basis = "calendar"
             else:
                 _column(header, header_line, "Ontario budget (CAD)")
-        days_column = _column(header, header_line, "Planned open days", required=False) if days_month else None
+        days_column = _column(header, header_line, "Planned open days", required=require_days) if days_month else None
         budgets = {}
         targets = {}
         annual_checks = {}
         days = {}
-        for line, row in _sized_rows(records, header):
+        unnamed_value_fix = (
+            "Leave unnamed columns empty. Use whole numbers for planned open days." if require_days else None
+        )
+        for line, row in _sized_rows(records, header, unnamed_value_fix=unnamed_value_fix):
             key_cell = _cell(line, location, header[location])
             key = _location_key(row, location, key_cell)
             if original_stores is not None and key not in original_stores:
@@ -1018,7 +1027,10 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
                     raise ValueError(f"{change_cell}: change exceeds the store budget. Rebuild the dated budget.")
                 targets[key] = targets.get(key, 0) + monthly_plan
             if days_column is not None and budget_date.month == days_month:
-                days[key] = row[days_column].strip()
+                count = row[days_column].strip()
+                if require_days:
+                    count = _read_days(count, _cell(line, days_column, header[days_column]), year, days_month)
+                days[key] = count
 
         id_header = _cell(header_line, location, header[location])
         period_header = _cell(header_line, period, header[period])
@@ -1071,15 +1083,23 @@ def _comparison_source_names(original, adjusted):
     return original.name, adjusted.name
 
 
-def _write_comparison(output, source_names, month, selected, group, other_months, annual, target_bases, annual_sources):
+def _write_comparison(output, source_names, month, selected, group, other_months, annual, target_bases, annual_sources,
+                      *, include_open_days):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".budget-comparison-", dir=output.parent) as scratch:
         pending = Path(scratch) / output.name
         if output.suffix.lower() == ".csv":
             with pending.open("w", encoding="utf-8-sig", newline="") as stream:
                 writer = csv.writer(stream)
-                writer.writerow(("Period", "Store ID", *_COMPARISON_AMOUNTS))
-                writer.writerows((month, key, before, after, after - before) for key, before, after, _, _ in selected)
+                columns = ("Period", "Store ID", *_COMPARISON_AMOUNTS)
+                if include_open_days:
+                    columns += ("Original planned open days", "Adjusted planned open days")
+                writer.writerow(columns)
+                for key, before, after, before_days, after_days in selected:
+                    row = (month, key, before, after, after - before)
+                    if include_open_days:
+                        row += (before_days, after_days)
+                    writer.writerow(row)
         else:
             with pending.open("w", encoding="utf-8", newline="\n") as stream:
                 original_name, adjusted_name = map(_comparison_markdown, source_names)
@@ -1133,7 +1153,7 @@ def _write_comparison(output, source_names, month, selected, group, other_months
     return overwritten
 
 
-def _compare_location_budgets(original, adjusted, selected_date, output, details):
+def _compare_location_budgets(original, adjusted, selected_date, output, details, *, include_open_days=False):
     try:
         if output.resolve() in (original.resolve(), adjusted.resolve()):
             raise ValueError(f"{output}: output would replace an input file. Choose a different --output path.")
@@ -1141,12 +1161,12 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
             raise ValueError(f"{output}: output path is a directory. Choose a different --output path.")
         year, month = selected_date.year, selected_date.month
         month_label = f"{year:04d}-{month:02d}"
-        days_month = month if output.suffix.lower() == ".md" else None
+        days_month = month if include_open_days or output.suffix.lower() == ".md" else None
         before, original_targets, original_days, original_basis, original_annual = _read_comparison_budget(
-            original, year, days_month=days_month,
+            original, year, days_month=days_month, require_days=include_open_days,
         )
         after, adjusted_targets, adjusted_days, adjusted_basis, adjusted_annual = _read_comparison_budget(
-            adjusted, year, before, days_month=days_month,
+            adjusted, year, before, days_month=days_month, require_days=include_open_days,
         )
         annual_paths = original_annual, adjusted_annual
         if any(path is not None and output.resolve() == path.resolve() for path in annual_paths):
@@ -1169,6 +1189,7 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
                           for name, path in zip(source_names, annual_paths) if path is not None]
         overwritten = _write_comparison(
             output, source_names, month_label, selected, group, other_months, annual, target_bases, annual_sources,
+            include_open_days=include_open_days,
         )
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
@@ -1252,6 +1273,8 @@ def main(argv=None):
                             help="Adjusted location budget, monthly revision, or dated budget CSV to compare."),
         parser.add_argument("--budget-month", action="append", metavar="YYYY-MM", help="Month to compare."),
     ]
+    parser.add_argument("--include-open-days", action="store_true",
+                        help="Add original and adjusted planned open days to a --compare-with CSV.")
     close_options = [
         parser.add_argument("--close-month", action="append", metavar="YYYY-MM",
                             help="Month to close from daily POS sales or monthly sales totals."),
@@ -1282,7 +1305,10 @@ def main(argv=None):
                 )
         if option.dest not in ("month_column", "sales_column"):
             setattr(args, option.dest, values[-1])
-    if any(getattr(args, option.dest) is not None for option in close_options):
+    closing = any(getattr(args, option.dest) is not None for option in close_options)
+    if args.include_open_days and (args.compare_with is None or closing):
+        parser.error("--include-open-days requires a CSV comparison with --compare-with.")
+    if closing:
         from .month_close import build_month_close
 
         for option in monthly_options + location_options + comparison_options + [closed_months_option]:
@@ -1314,7 +1340,10 @@ def main(argv=None):
         output = args.output or Path("output/location-budget-comparison.csv")
         if output.suffix.lower() not in (".csv", ".md"):
             parser.error(f"{output}: use a .csv or .md file with --output for a comparison.")
-        return _compare_location_budgets(args.sales_csv, args.compare_with, selected_date, output, args.details)
+        if args.include_open_days and output.suffix.lower() != ".csv":
+            parser.error("--include-open-days requires a CSV output path.")
+        return _compare_location_budgets(args.sales_csv, args.compare_with, selected_date, output, args.details,
+                                         include_open_days=args.include_open_days)
     if args.budget_month is not None:
         parser.error("--budget-month requires --compare-with.")
     if args.location_calendar is not None and args.location_plan is None:

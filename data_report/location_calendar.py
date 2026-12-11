@@ -1,6 +1,7 @@
 """Budget stores using dated opening plans."""
 
 import csv
+import re
 import sys
 from calendar import monthrange
 from collections import defaultdict
@@ -13,13 +14,14 @@ from .analysis import MONTHS, analyze
 from .budget import allocate_annual_budget
 from .data import load_snapshot
 from .pos_budget import (
-    _cell, _column_from, _comparison_markdown, _csv_input, _daily_budget_rates,
+    _cell, _check_unnamed_values, _column_from, _comparison_markdown, _csv_input, _daily_budget_rates,
     _location_date, _location_key, _read_annual_targets, _read_closed_budgets,
     _read_location_plan, _read_location_sales, _shares, _sized_rows,
 )
 
 
 _LOCKED_BUDGET_BASIS = "Locked budget"
+_CALENDAR_TIMESTAMP = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T(.*)")
 
 
 def _read_opening_calendar(path, year, stores):
@@ -27,6 +29,7 @@ def _read_opening_calendar(path, year, stores):
         location = _column_from(header, header_line, "Store ID", "Location", "Location ID")
         day = _column_from(header, header_line, "Date", "Business Date")
         status = _column_from(header, header_line, "Open/Closed", "Trading Day", "Status")
+        unnamed = [column for column, field in enumerate(header) if not field]
         calendar = {key: {} for key in stores}
         for line, row in _sized_rows(records, header):
             id_cell = _cell(line, location, header[location])
@@ -34,7 +37,14 @@ def _read_opening_calendar(path, year, stores):
             if key not in stores:
                 raise ValueError(f"{id_cell}: unknown store {key!r}. Match a store ID in the monthly opening plan.")
             date_cell = _cell(line, day, header[day])
-            planned_date = _location_date(row[day], date_cell)
+            value = row[day].strip()
+            timestamp = _CALENDAR_TIMESTAMP.fullmatch(value)
+            if timestamp:
+                if not re.fullmatch(r"00:00:00(?:\.0+)?", timestamp[2]):
+                    raise ValueError(f"{date_cell}: enter a date or a midnight timestamp without a time zone.")
+                _check_unnamed_values(line, row, unnamed, "Leave unnamed columns empty and check the opening status.")
+                value = timestamp[1]
+            planned_date = _location_date(value, date_cell)
             if planned_date.year != year:
                 raise ValueError(f"{date_cell}: expected {year:04d}. Match the year in the monthly opening plan.")
             schedule = calendar[key].setdefault(planned_date.month, {})

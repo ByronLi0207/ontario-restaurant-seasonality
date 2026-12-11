@@ -80,6 +80,101 @@ def test_comparison_csv_contains_only_the_selected_month_by_store(tmp_path, budg
     assert list(output.parent.iterdir()) == [output]
 
 
+def test_comparison_csv_can_export_both_planned_open_day_counts(tmp_path, budgets):
+    result = _compare(tmp_path, *budgets, "--include-open-days")
+
+    assert result.returncode == 0, result.stderr
+    assert _read_csv(tmp_path / DEFAULT_OUTPUT) == [
+        ["Period", "Store ID", "Original (CAD)", "Adjusted (CAD)", "Change (CAD)",
+         "Original planned open days", "Adjusted planned open days"],
+        ["2027-02", "0017", "1600", "1300", "-300", "24", "16"],
+        ["2027-02", "17", "2000", "2100", "100", "24", "24"],
+    ]
+
+
+def test_comparison_open_days_preserve_unicode_ids_zero_and_leap_day(tmp_path, budgets):
+    for path, count in zip(budgets, ("00", "29")):
+        rows = _read_csv(path)
+        rows[0].append("Open days")
+        for row in rows[1:]:
+            if row:
+                row[1] = row[1].replace("2027", "2028")
+                if row[0] == "17":
+                    row[0] = "Caf\u00e9-02"
+                    if row[1] in ("2028-02", "2028/2/1"):
+                        row[-1] = count
+                row.append("31")
+        _write_csv(path, rows)
+
+    result = _compare(tmp_path, *budgets, "--include-open-days", month="2028-02")
+
+    assert result.returncode == 0, result.stderr
+    assert _read_csv(tmp_path / DEFAULT_OUTPUT)[2] == [
+        "2028-02", "Caf\u00e9-02", "2000", "2100", "100", "0", "29",
+    ]
+
+
+@pytest.mark.parametrize(("problem", "expected"), [
+    ("", "missing day count"),
+    ("24,5", "invalid day count '24,5'"),
+    ("29", "from 0 to 28 for 2027-02"),
+    ("missing-header", "missing required header"),
+    ("duplicate-header", "duplicate header"),
+    ("one-row", "is missing 2027-01"),
+])
+def test_comparison_open_days_reject_invalid_or_incomplete_inputs(tmp_path, budgets, problem, expected):
+    original = budgets[0]
+    rows = _read_csv(original)
+    if problem == "missing-header":
+        for row in rows:
+            row.pop()
+    elif problem == "duplicate-header":
+        for row in rows:
+            row.append(row[-1])
+    elif problem == "one-row":
+        rows = [rows[0], rows[2]]
+    else:
+        rows[2][-1] = problem
+    _write_csv(original, rows)
+    output = tmp_path / "keep.csv"
+    output.write_bytes(b"previous upload")
+
+    result = _compare(tmp_path, *budgets, "--include-open-days", "--output", output.name)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert expected in result.stderr
+    assert output.read_bytes() == b"previous upload"
+
+
+def test_comparison_open_days_reject_unquoted_decimal_under_empty_header(tmp_path, budgets):
+    original, _ = budgets
+    lines = original.read_text(encoding="utf-8-sig").splitlines()
+    lines[0] += ","
+    lines[2] += ",5"
+    original.write_bytes(("\ufeff" + "\r\n".join(lines) + "\r\n").encode("utf-8"))
+    output = tmp_path / "keep.csv"
+    output.write_bytes(b"previous upload")
+
+    result = _compare(tmp_path, *budgets, "--include-open-days", "--output", output.name)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "line 3, column 6: value under an empty header" in result.stderr
+    assert output.read_bytes() == b"previous upload"
+
+
+def test_comparison_open_days_requires_csv_comparison(tmp_path, budgets):
+    result = _compare(tmp_path, *budgets, "--include-open-days", "--output", "approval.md")
+    assert result.returncode == 2
+    assert "--include-open-days requires a CSV output path." in result.stderr
+    assert not (tmp_path / "approval.md").exists()
+
+    result = _compare(tmp_path, *budgets, "--include-open-days", month=None)
+    assert result.returncode == 2
+    assert "--compare-with requires --budget-month" in result.stderr
+
+
 @pytest.mark.parametrize(("before_days", "after_days", "expected_days"), [("0", "", "0 → —"), ("25", "25", "25")])
 def test_comparison_writes_a_single_markdown_report(tmp_path, budgets, before_days, after_days, expected_days):
     store = "Caf\u00e9|02"

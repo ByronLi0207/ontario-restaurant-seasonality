@@ -118,6 +118,83 @@ def test_dated_openings_accept_ledger_status_as_a_fallback(tmp_path, inputs):
     assert (tmp_path / "canonical-budget.csv").read_bytes() == expected
 
 
+def test_dated_openings_accept_midnight_timestamp_export(tmp_path, inputs):
+    _write_csv(tmp_path / "dates.csv", [
+        ["Location ID", "Date", "Status"],
+        *[["0017", f"2027-02-{day:02d}T00:00:00.000", "Open" if day in (5, 6) else "Closed"]
+          for day in range(1, 29)],
+    ])
+
+    result = _run(tmp_path, *inputs)
+
+    assert result.returncode == 0, result.stderr
+    assert _read_csv(tmp_path / "output/location-budget-calendar.csv")[2][:5] == [
+        "0017", "2027-02", "2", "6667", "667",
+    ]
+
+
+def test_dated_midnight_export_prefers_exact_date_and_status_columns(tmp_path, inputs):
+    rows = [["Store ID", "Date", "Open/Closed", "Business Date", "Status", "Notes"]]
+    for day in range(1, 29):
+        status = "Open" if day in (5, 6) else "Closed"
+        rows.append(["0017", f"2027-02-{day:02d}T00:00:00", status, "", "Open", "Caf\u00e9"])
+    _write_csv(tmp_path / "dates.csv", rows)
+
+    result = _run(tmp_path, *inputs)
+
+    assert result.returncode == 0, result.stderr
+    assert _read_csv(tmp_path / "output/location-budget-calendar.csv")[2][:5] == [
+        "0017", "2027-02", "2", "6667", "667",
+    ]
+
+
+@pytest.mark.parametrize(("raw_date", "expected"), [
+    ("2027-02-01T00:00:00.001", "midnight timestamp without a time zone"),
+    ("2027-02-01T00:00:00-05:00", "midnight timestamp without a time zone"),
+    ("2027-02-29T00:00:00", "invalid date"),
+    ("", "invalid date"),
+    ("2027-02-01T00:00:00", "missing days 2-28"),
+])
+def test_dated_midnight_export_rejects_ambiguous_dates_and_short_schedules(tmp_path, inputs, raw_date, expected):
+    _write_csv(tmp_path / "dates.csv", [["Store ID", "Date", "Open/Closed"], ["0017", raw_date, "Open"]])
+    output = tmp_path / "keep.csv"
+    output.write_bytes(b"previous report")
+
+    result = _run(tmp_path, *inputs, "--output", output.name)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert expected in result.stderr
+    assert output.read_bytes() == b"previous report"
+
+
+def test_dated_midnight_export_checks_duplicates_after_normalizing_dates(tmp_path, inputs):
+    rows = _calendar_rows({5, 6})
+    rows.append(["0017", "2027-02-01T00:00:00.000", "Open"])
+    _write_csv(tmp_path / "dates.csv", rows)
+
+    result = _run(tmp_path, *inputs)
+
+    assert result.returncode == 1
+    assert "duplicate date" in result.stderr
+    assert not (tmp_path / "output").exists()
+
+
+def test_dated_midnight_export_rejects_unquoted_decimal_status(tmp_path, inputs):
+    rows = ["Store ID,Date,Open/Closed,", "0017,2027-02-01T00:00:00.000,1,0"]
+    rows.extend(f"0017,2027-02-{day:02d}T00:00:00.000,Closed" for day in range(2, 29))
+    (tmp_path / "dates.csv").write_bytes(("\ufeff" + "\r\n".join(rows) + "\r\n").encode("utf-8"))
+    output = tmp_path / "keep.csv"
+    output.write_bytes(b"previous report")
+
+    result = _run(tmp_path, *inputs, "--output", output.name)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "line 2, column 4: value under an empty header" in result.stderr
+    assert output.read_bytes() == b"previous report"
+
+
 def test_comparison_accepts_dated_calendar_budgets(tmp_path, inputs):
     calendar = tmp_path / "dates.csv"
     for filename, open_days in (("last-week.csv", {5, 6}), ("this-week.csv", {6, 7})):

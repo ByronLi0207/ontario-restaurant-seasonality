@@ -1067,6 +1067,87 @@ def test_location_budget_matches_independent_calculation_and_annual_check(tmp_pa
     assert custom_annual.read_bytes() == annual_output.read_bytes()
 
 
+def test_location_budget_accepts_open_closed_daily_export(tmp_path):
+    source = tmp_path / "daily-status.csv"
+    with LOCATION_SALES.open(encoding="utf-8-sig", newline="") as original:
+        header, *rows = csv.reader(original)
+    with source.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([*header[:-1], "Open/Closed"])
+        status = {"1": "Open", "0": "Closed"}
+        writer.writerows([*row[:-1], status[row[-1]]] for row in rows if row)
+
+    result = _run_location_budget(tmp_path, source)
+
+    assert result.returncode == 0, result.stderr
+    outputs = [tmp_path / "output" / name for name in ("location-budget.csv", "location-budget-annual.csv")]
+    budgets = [output.read_bytes() for output in outputs]
+    reference = _run_location_budget(tmp_path, LOCATION_SALES)
+    assert reference.returncode == 0, reference.stderr
+    assert [output.read_bytes() for output in outputs] == budgets
+
+
+@pytest.mark.parametrize("amount", ['"1\u202f200,25"', "", "1200,1"], ids=[
+    "localized-amount", "blank-amount", "unquoted-decimal",
+])
+def test_open_closed_daily_export_rejects_malformed_amounts(tmp_path, amount):
+    source = tmp_path / "daily-status.csv"
+    with LOCATION_SALES.open(encoding="utf-8-sig", newline="") as original:
+        header, *rows = csv.reader(original)
+    status = {"1": "Open", "0": "Closed"}
+    with source.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([*header[:3], "Open/Closed", "Net Orders", ""])
+        stream.write(f"2025-01-01,NL-017,{amount},Open,59\r\n")
+        writer.writerows([*row[:3], status[row[-1]], row[3]] for row in rows[1:] if row)
+
+    result = _run_location_budget(tmp_path, source)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    expected = {
+        '"1\u202f200,25"': "Use a decimal point",
+        "": "missing amount",
+        "1200,1": "line 2, column 6: value under an empty header",
+    }
+    assert expected[amount] in result.stderr
+    assert not (tmp_path / "output").exists()
+
+
+def test_location_budget_keeps_trading_day_priority_with_bom_and_conflicting_alias(tmp_path):
+    source = tmp_path / "daily-status.csv"
+    with LOCATION_SALES.open(encoding="utf-8-sig", newline="") as original:
+        header, *rows = csv.reader(original)
+    with source.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([*header, "Open/Closed", "Notes"])
+        writer.writerows([*row, "Closed" if row[-1] == "1" else "Open", "Caf\u00e9"] for row in rows if row)
+    result = _run_location_budget(tmp_path, source)
+    assert result.returncode == 0, result.stderr
+    output = tmp_path / "output/location-budget.csv"
+    actual = output.read_bytes()
+
+    result = _run_location_budget(tmp_path, LOCATION_SALES)
+
+    assert result.returncode == 0, result.stderr
+    assert output.read_bytes() == actual
+
+
+@pytest.mark.parametrize(("state", "expected"), [
+    ("", "Enter Open, Closed, 1, or 0."),
+    ("Open", "is missing 2025-02"),
+])
+def test_open_closed_daily_export_checks_blank_status_and_short_history(tmp_path, state, expected):
+    source = tmp_path / "one-row.csv"
+    source.write_text(f"Date,Location ID,Net Sales (CAD),Open/Closed\n2025-01-01,NL-017,100,{state}\n", encoding="utf-8")
+
+    result = _run_location_budget(tmp_path, source)
+
+    assert result.returncode == 1
+    assert expected in result.stderr
+    assert not (tmp_path / "output").exists()
+
+
 @pytest.mark.parametrize(("record", "detail", "hint"), [
     ("2/29/2025,00107,1200,1", "column 1 ('Business Date')", "Enter a valid date"),
     ("2025/1/1,00107,1200,1", "column 1 ('Business Date')", "Export one row per store and date"),
