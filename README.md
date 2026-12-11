@@ -36,10 +36,8 @@ after sorting the shares, or the average of the middle pair.
 
 For a budget that follows the latest provincial sales pattern, add `--prior-year` to
 [use only the latest year in the bundled data](docs/usage.md#use-the-latest-years-sales-shares).
-The prior-year method had the lowest average absolute error in monthly sales shares in all four
-[checks of past Ontario sales](examples/report.md#retrospective-allocation-checks-for-2024-and-2025).
-For full-service restaurants in 2024, the median had slightly higher error than an equal split across months.
-The checks cover province-wide sales in 2024 and 2025.
+The Ontario backtest covers two years, too few to establish either method as the better default.
+See the [backtest results and limits](docs/usage.md#interpret-the-ontario-backtest).
 
 ## More commands
 

@@ -26,6 +26,14 @@ python3 -m data_report --series full_service --annual-budget-cad 960000 --prior-
 
 This writes `output/annual-budget-full_service-prior-year.csv`. The `source_year` column gives the year used to calculate `annual_budget_share`.
 
+### Interpret the Ontario backtest
+
+The 2024 check uses only 2022 and 2023 to set the seasonal shares. Each month's median is their average, so the full-service index of 42.0 during the January 2022 indoor dining restrictions gets half the weight in the January average. For full-service restaurants in 2024, the seasonal split had a slightly higher average error than an equal split across months.
+
+The four comparisons cover two years (2024 and 2025) and two restaurant formats. Prior-year shares had the lowest average absolute error in monthly sales shares in each comparison. The smallest lead was 0.0011 percentage points over the seasonal split for limited-service restaurants in 2025. These results show how the methods split a known provincial annual total. Two years of province-wide results are too few to establish a better default for future budgets.
+
+See the [retrospective allocation table](../examples/report.md#retrospective-allocation-checks-for-2024-and-2025).
+
 ## Write a store budget from POS sales
 
 Put your point-of-sale (POS) records in a UTF-8 CSV with one row for each month of a calendar year. Total transactions by month. Use headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Quote amounts that contain commas. The year's sales must be positive.

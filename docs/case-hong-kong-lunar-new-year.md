@@ -49,7 +49,8 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 
 ## Read the result
 
-Here `store_share_pct` and `store_budget_cad` use the Hong Kong receipts. The Ontario budget uses the same full-service benchmark in both runs.
+Here `net_sales_cad` holds monthly receipts for Hong Kong's Chinese restaurant sector converted to CAD, `store_share_pct` is each month's percentage of the year's receipts, and `store_budget_cad` is the resulting monthly budget in CAD.
+You can skip `share_gap_pp` when comparing the two Hong Kong budgets because it measures the difference from the same Ontario full-service benchmark in percentage points.
 Using 2025 receipts puts CAD 5,987 more in January and CAD 10,885 less in February than using 2024 receipts.
 The two months together get CAD 210,023 with the 2024 split and CAD 205,125 with the 2025 split. The combined budget moves less than February alone.
 The data cover all receipts for the restaurant category. The tool cannot isolate banquet sales or measure how much the holiday changed sales.

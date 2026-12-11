@@ -27,8 +27,16 @@ def test_ontario_budget_guide_explains_the_default_and_prior_year():
 
     assert "multi-year benchmark" in guidance
     assert "latest provincial sales pattern" in guidance and "`--prior-year`" in guidance
-    assert "lowest average absolute error in monthly sales shares in all four" in guidance
-    assert "full-service restaurants in 2024" in guidance and "an equal split across months" in guidance
+    assert "too few to establish either method as the better default" in guidance
+    assert "(docs/usage.md#interpret-the-ontario-backtest)" in guidance
+
+    guide = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
+    backtest = guide.split("### Interpret the Ontario backtest\n", 1)[1].split("\n## ", 1)[0]
+    assert "2022 and 2023" in backtest and "median is their average" in backtest
+    assert "January 2022 indoor dining restrictions" in backtest
+    assert "an equal split across months" in backtest
+    assert "two years (2024 and 2025) and two restaurant formats" in backtest
+    assert "percentage points over the seasonal split for limited-service restaurants in 2025" in backtest
 
 
 def test_trading_day_schedules_match_without_report_dependencies():
