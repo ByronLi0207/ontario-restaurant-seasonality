@@ -143,6 +143,61 @@ def test_dated_openings_use_the_same_ontario_rate_for_a_full_month_reopening(tmp
     assert all(row[4] == "0" for row in rows)
 
 
+def test_dated_openings_require_a_history_flag_for_zero_sales(tmp_path, inputs):
+    history = tmp_path / "daily.csv"
+    header, _, *sales = _read_csv(history)
+    sales = [row for row in sales if not row[1].startswith("2025-02")]
+    zero_sales = ["0017", "2025-02-01", "0.00", "0"]
+    _write_csv(history, [header, *sales, zero_sales])
+    dates = _calendar_rows({5, 6})
+    dates[2:] = [["0017", f"2027-03-{day:02d}", "Closed"] for day in range(1, 32)]
+    _write_csv(tmp_path / "dates.csv", dates)
+
+    result = _run(tmp_path, *inputs)
+
+    assert result.returncode == 1
+    assert f"daily.csv: line {len(sales) + 2}, column 3 ('NET   SALES')" in result.stderr
+    assert "Add a Trading Day or Open/Closed column" in result.stderr
+    assert "Open or Closed (1 or 0)" in result.stderr
+    output = tmp_path / "output/location-budget-calendar.csv"
+    assert not output.exists()
+
+    _write_csv(history, [
+        [*header, "Open/Closed"],
+        *[[*row, "Open"] for row in sales],
+        [*zero_sales, "Closed"],
+    ])
+    corrected = _run(tmp_path, *inputs)
+
+    assert corrected.returncode == 0, corrected.stderr
+    assert corrected.stderr == ""
+    _, january, february, *_ = _read_csv(output)
+    assert february[:3] == ["0017", "2027-02", "2"]
+    assert int(february[3]) > 0
+    assert february[4:] == ["0", "Ontario rate for reopening"]
+    assert int(january[3]) + int(february[3]) == 10000
+
+
+def test_dated_openings_warn_when_an_open_month_receives_zero_budget(tmp_path, inputs):
+    history = tmp_path / "daily.csv"
+    header, _, *sales = _read_csv(history)
+    for row in sales:
+        if row[1].startswith("2025-02"):
+            row[2] = "0.00"
+    _write_csv(history, [[*header, "Trading Day"], *[[*row, "1"] for row in sales]])
+
+    result = _run(tmp_path, *inputs)
+
+    assert result.returncode == 0, result.stderr
+    _, january, february, *_ = _read_csv(tmp_path / "output/location-budget-calendar.csv")
+    assert january[3] == "10000"
+    assert february[:4] == ["0017", "2027-02", "2", "0"]
+    assert result.stderr.replace("\\", "/").splitlines() == [
+        "output/location-budget-calendar.csv: store '0017' is scheduled to open in 2027-02 "
+        "but has a budget of CAD 0. Check historical sales, planned open days, and the annual target.",
+    ]
+
+
 @pytest.mark.parametrize(("problem", "location", "advice"), [
     ("missing", "line 1, column 2", "missing days 28"),
     ("duplicate", "line 31, column 2", "Keep one row per store and date"),

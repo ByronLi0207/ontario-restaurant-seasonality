@@ -211,6 +211,13 @@ def build_calendar_budget(sales_csv, plan, calendar_path, output, details, *, cl
 
     print(summary)
     print(f"Open {output}.", flush=True)
+    for key, period, days, budget, _, _ in rows:
+        if days and budget == 0:
+            print(
+                f"{output}: store {key!r} is scheduled to open in {period} but has a budget of CAD 0. "
+                "Check historical sales, planned open days, and the annual target.",
+                file=sys.stderr,
+            )
     if overwritten:
         print(f"Overwrote {output}. Use --output to keep separate budgets.", file=sys.stderr)
     if details:

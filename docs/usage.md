@@ -284,9 +284,11 @@ NL-017,2027-01,27,86891,15,Monthly opening plan
 NL-017,2027-02,16,44993,-171,"Weekday rates for 3 of 16 open days, month average for 13. Closed on days 7-16, 21, 28"
 ```
 
-Use `Store ID`, `Date`, and `Open/Closed` in the dated file. Use `Open` and `Closed` or `1` and `0`. Give every date of each store-month you want to change. The other months use the existing monthly plan. The POS history can use the same daily headers as the month-close command. For history with no trading-day flag, each POS row counts as one open day. Include a zero-sales row marked closed for any fully closed history month.
+Use `Store ID`, `Date`, and `Open/Closed` in the dated file. Use `Open` and `Closed` or `1` and `0`. Give every date of each store-month you want to change. The other months use the existing monthly plan.
 
-Each planned open date uses the store's historical average for the same calendar month and weekday. If that weekday has no history, the tool uses the store's average across all open days in that month. A reopening uses the scaled Ontario rate when the historical month had no open days. The tool splits the annual target across all months using those weights. The change column compares with the same monthly plan before adding the dated calendar. The calendar basis names closed dates by day of the budget month.
+The POS history can use the same daily headers as the month-close command. If any row has zero net sales, add a `Trading Day` or `Open/Closed` column and mark each row as `Open` or `Closed` (`1` or `0`). Include a zero-sales row marked closed for any fully closed history month. If every row has positive sales, the opening status column is optional and each row counts as one open day by default.
+
+Each planned open date uses the store's historical average for the same calendar month and weekday. If that weekday has no history, the tool uses the store's average across all open days in that month. A reopening uses the scaled Ontario rate when the historical month had no open days. The tool splits the annual target across all months using those weights. The change column compares with the same monthly plan before adding the dated calendar. The calendar basis names closed dates by day of the budget month. The command warns if a month with planned open days receives a CAD 0 budget.
 
 Use `--closed-months` and `--annual-targets` together to keep frozen budgets and redistribute the remaining target. The tool applies dates only to unlocked months. It marks frozen rows `Locked budget`. Pass the calendar CSV as `--revised-budget` for a [month-close handoff](#build-a-month-close-handoff). Use `--output output/calendar-review.md` to save one Markdown report.
 

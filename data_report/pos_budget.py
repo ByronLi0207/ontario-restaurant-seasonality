@@ -439,7 +439,13 @@ def _read_location_sales(path, *, on_day=None):
                 raise ValueError(f"{date_cell}: duplicate date for store {key!r}. Export one row per store and date.")
             seen_days.add(store_day)
 
-            value = _read_amount(row[amount].strip(), _cell(line, amount, header[amount]))
+            amount_cell = _cell(line, amount, header[amount])
+            value = _read_amount(row[amount].strip(), amount_cell)
+            if trading is None and value == 0:
+                raise ValueError(
+                    f"{amount_cell}: a zero-sales row needs an opening status. "
+                    "Add a Trading Day or Open/Closed column and mark each row Open or Closed (1 or 0)."
+                )
             trading_day = "1"
             if trading is not None:
                 trading_day = row[trading].strip()
