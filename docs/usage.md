@@ -224,6 +224,64 @@ Annual targets stay the same and total CAD 1,875,000.
 
 To combine January actuals with the approved and revised budgets in Excel, [build a month-close table in Power Query](pos-power-query.md#build-a-month-close-table).
 
+## Build a month-close handoff
+
+Compare the month with the approved budget, then see the next month's revision and each store's sales still needed to meet its annual target. This example closes January 2027 for two sample stores. All inputs are synthetic. First, create the revised monthly CSV using the sample locked budgets.
+
+```sh
+python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-plan examples/multi-location-plan.csv --closed-months examples/closed-months.csv --annual-targets examples/annual-targets.csv --output output/month-close-revised.csv
+```
+
+Run one command to write the handoff.
+
+```sh
+python3 -m data_report.pos_budget examples/month-close-actuals.csv --store-roster examples/month-close-stores.csv --approved-budget examples/location-budget-original.csv --revised-budget output/month-close-revised.csv --annual-targets examples/annual-targets.csv --close-month 2027-01
+```
+
+```text
+The 2027-01 group sales were CAD 61.71 above the approved budget.
+Open output/month-close.csv.
+```
+
+```csv
+Close month,Store ID,Store name,Actual sales (CAD),Approved budget (CAD),Actual minus approved (CAD),Next month approved (CAD),Next month revised (CAD),Sales year to date (CAD),Budget left after close (CAD),Sales needed for annual target (CAD)
+2027-01,NL-017,Sample Store A,84251.03,85047.00,-795.97,66320.00,45250.00,84251.03,964953.00,965748.97
+2027-01,NL-042,Sample Store B,59604.68,58747.00,857.68,50363.00,50363.00,59604.68,766253.00,765395.32
+```
+
+- Use a [daily POS export](../examples/month-close-actuals.csv) with `Location ID`, `Date`, and `Net Sales`. `Store ID` or `Location`, `Business Date`, and `Net Sales (CAD)` also work. Include one row per recorded store and date, with net sales before tax in CAD to the cent. Include actuals from January through the close month, with a zero row for any month without sales. The tool ignores sales after close and sales from other years. A minus sign or parentheses marks a daily net refund.
+- Use a [store roster](../examples/month-close-stores.csv) with `Store ID` and `Store name`. The [annual targets](../examples/annual-targets.csv) select the stores to report. Use `Store ID` and `Annual target (CAD)` for these signed-off whole-dollar totals.
+- Both budgets need `Store ID`, `Budget month`, and `Store budget (CAD)`. Include the close and following month in the approved file and all 12 months of the close year in the revised file. The revised budgets through December must add up to each store's signed-off target. The tool treats revised rows through close as frozen and checks the label when the file has `Status` (`Locked`) or `Calendar basis` (`Locked budget`). For a December close, include the following January in both budget files under the same header.
+
+Budget left after close subtracts the frozen amounts in the revision from the target. Sales needed for annual target subtracts year-to-date actual sales from the target. A negative value there means the store has already reached the target.
+
+Save inputs as UTF-8 CSV. Header case and spacing can vary. Quote amounts with comma separators and use a decimal point. Dates can be `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Budget months also accept `YYYY-MM`. Import `Store ID` as Text in Excel to retain leading zeroes. Use `--output output/month-close.md` for one Markdown handoff with the input file names and the reporting month above the table.
+
+## Budget a renovation by date
+
+Use a dated calendar when two schedules with the same number of open days have a different mix of weekdays. The [synthetic renovation calendar](../examples/renovation-calendar.csv) keeps 16 days open at `NL-017` in February 2027. It closes for renovation from February 8 through 16. The existing monthly plan also allows 16 open days.
+
+```sh
+python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-plan examples/multi-location-plan.csv --location-calendar examples/renovation-calendar.csv
+```
+
+```text
+Dated plans changed 12 store-month budgets. All 2 stores match annual targets totaling CAD 1,875,000.
+Open output/location-budget-calendar.csv.
+```
+
+```csv
+Store ID,Budget month,Planned open days,Store budget (CAD),Change from monthly plan (CAD),Calendar basis
+NL-017,2027-01,27,86891,15,Monthly opening plan
+NL-017,2027-02,16,44993,-171,"Weekday rates for 3 of 16 open days, month average for 13. Closed on days 7-16, 21, 28"
+```
+
+Use `Store ID`, `Date`, and `Open/Closed` in the dated file. Use `Open` and `Closed` or `1` and `0`. Give every date of each store-month you want to change. The other months use the existing monthly plan. The POS history can use the same daily headers as the month-close command. For history with no trading-day flag, each POS row counts as one open day. Include a zero-sales row marked closed for any fully closed history month.
+
+Each planned open date uses the store's historical average for the same calendar month and weekday. If that weekday has no history, the tool uses the store's average across all open days in that month. A reopening uses the scaled Ontario rate when the historical month had no open days. The tool splits the annual target across all months using those weights. The change column compares with the same monthly plan before adding the dated calendar. The calendar basis names closed dates by day of the budget month.
+
+Use `--closed-months` and `--annual-targets` together to keep frozen budgets and redistribute the remaining target. The tool applies dates only to unlocked months. It marks frozen rows `Locked budget`. Pass the calendar CSV as `--revised-budget` for a [month-close handoff](#build-a-month-close-handoff). Use `--output output/calendar-review.md` to save one Markdown report.
+
 ## Read or rebuild the report
 
 ![Ontario's monthly sales indices are lowest in February for both restaurant formats. Full service peaks in December and limited service peaks in August.](../examples/seasonal-profile.png)

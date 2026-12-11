@@ -148,18 +148,26 @@ def _calendar_rows(records, header_line, header, month_column, month_field):
         raise ValueError(f"{month_header}: missing months {', '.join(missing)}. Add one row per missing month.")
 
 
-def _read_amount(raw_amount, cell):
+def _read_amount(raw_amount, cell, *, signed=False):
     if not raw_amount:
         raise ValueError(f"{cell}: missing amount. Enter net sales before tax, or 0 if closed.")
+    direction = 1
+    if signed:
+        if raw_amount.startswith("-"):
+            raw_amount, direction = raw_amount[1:], -1
+        elif raw_amount.startswith("(") and raw_amount.endswith(")"):
+            raw_amount, direction = raw_amount[1:-1], -1
     amount = _AMOUNT.fullmatch(raw_amount)
     if not amount:
+        if signed:
+            raise ValueError(f"{cell}: enter a CAD amount with up to two decimals, such as 1200.50 or -20.50.")
         raise ValueError(f"{cell}: enter a nonnegative CAD amount with up to two decimals, such as 1200.50.")
     dollars, cents = amount.groups()
     try:
         whole_dollars = int(dollars.replace(",", ""))
     except ValueError as error:
         raise ValueError(f"{cell}: amount has too many digits. Check the exported sales.") from error
-    return whole_dollars * 100 + int((cents or "").ljust(2, "0"))
+    return direction * (whole_dollars * 100 + int((cents or "").ljust(2, "0")))
 
 
 def _read_days(value, cell, year, month):
@@ -280,7 +288,7 @@ def _shares(weights):
     return {month: weight / total for month, weight in weights.items()}
 
 
-def _daily_budget(benchmark, sales, days_open, planned_days):
+def _daily_budget_rates(benchmark, sales, days_open):
     ontario_rates = {month: benchmark.daily_profile[month].median for month in MONTHS}
     historic_days = sum(days_open.values())
     store_average = Fraction(sum(sales.values()), 100 * historic_days)
@@ -294,6 +302,13 @@ def _daily_budget(benchmark, sales, days_open, planned_days):
         month: store_rates.get(month, rate * store_average / ontario_average)
         for month, rate in ontario_rates.items()
     }
+    return ontario_rates, store_rates, budget_rates, store_average, ontario_average
+
+
+def _daily_budget(benchmark, sales, days_open, planned_days):
+    ontario_rates, store_rates, budget_rates, store_average, ontario_average = _daily_budget_rates(
+        benchmark, sales, days_open,
+    )
     store_shares = _shares({month: budget_rates[month] * planned_days[month] for month in MONTHS})
     ontario_shares = _shares({month: ontario_rates[month] * planned_days[month] for month in MONTHS})
     daily_rows = {}
@@ -386,12 +401,29 @@ def _require_location_months(values, year, key, cell, fix):
         raise ValueError(f"{cell}: store {key!r} is missing {', '.join(missing)}. {fix}")
 
 
-def _read_location_sales(path):
+def _column_from(header, line, *fields, required=True):
+    for field in fields:
+        column = _column(header, line, field, required=False)
+        if column is not None:
+            return column
+    if required:
+        options = ", ".join(repr(field) for field in fields)
+        raise ValueError(f"line {line}, column {fields[0]!r}: missing required header. Use one of {options}.")
+    return None
+
+
+def _read_location_sales(path, *, on_day=None):
     with _csv_input(path) as (records, header_line, header):
-        location = _location_column(header, header_line)
-        day = _column(header, header_line, "Business Date")
-        amount = _column(header, header_line, "Net Sales (CAD)")
-        trading = _column(header, header_line, "Trading Day")
+        if on_day is None:
+            location = _location_column(header, header_line)
+            day = _column(header, header_line, "Business Date")
+            amount = _column(header, header_line, "Net Sales (CAD)")
+            trading = _column(header, header_line, "Trading Day")
+        else:
+            location = _column_from(header, header_line, "Store ID", "Location", "Location ID")
+            day = _column_from(header, header_line, "Business Date", "Date")
+            amount = _column_from(header, header_line, "Net Sales (CAD)", "Net Sales")
+            trading = _column_from(header, header_line, "Trading Day", "Open/Closed", required=False)
         year = None
         stores = {}
         seen_days = set()
@@ -408,12 +440,19 @@ def _read_location_sales(path):
             seen_days.add(store_day)
 
             value = _read_amount(row[amount].strip(), _cell(line, amount, header[amount]))
-            trading_day = row[trading].strip()
-            trading_cell = _cell(line, trading, header[trading])
-            if trading_day not in ("0", "1"):
-                raise ValueError(f"{trading_cell}: enter 1 for an open day or 0 for a closed day.")
-            if trading_day == "0" and value:
-                raise ValueError(f"{trading_cell}: positive net sales on a closed day. Correct sales or enter 1.")
+            trading_day = "1"
+            if trading is not None:
+                trading_day = row[trading].strip()
+                trading_cell = _cell(line, trading, header[trading])
+                if on_day is not None:
+                    trading_day = {"open": "1", "closed": "0"}.get(trading_day.casefold(), trading_day)
+                if trading_day not in ("0", "1"):
+                    fix = "Enter Open, Closed, 1, or 0." if on_day is not None else "enter 1 for an open day or 0 for a closed day."
+                    raise ValueError(f"{trading_cell}: {fix}")
+                if trading_day == "0" and value:
+                    raise ValueError(f"{trading_cell}: positive net sales on a closed day. Correct sales or enter 1.")
+            if on_day is not None and trading_day == "1":
+                on_day(key, business_date, value)
             sales, days_open = stores.setdefault(key, ({}, {}))
             month = business_date.month
             sales[month] = sales.get(month, 0) + value
@@ -600,7 +639,7 @@ def _revision_dollars(value, cell):
     return cents // 100
 
 
-def _read_annual_targets(path, stores):
+def _read_annual_targets(path, stores, *, require_all=True):
     with _csv_input(path) as (records, header_line, header):
         location = _location_column(header, header_line)
         amount = _column(header, header_line, "Annual Target (CAD)")
@@ -609,12 +648,16 @@ def _read_annual_targets(path, stores):
             key_cell = _cell(line, location, header[location])
             key = _location_key(row, location, key_cell)
             if key not in stores:
-                raise ValueError(f"{key_cell}: unknown store {key!r}. Match a store ID in the opening plan.")
+                source = "the opening plan" if require_all else "the store roster"
+                raise ValueError(f"{key_cell}: unknown store {key!r}. Match a store ID in {source}.")
             if key in targets:
                 raise ValueError(f"{key_cell}: duplicate target for store {key!r}. Keep one row per store.")
             cell = _cell(line, amount, header[amount])
             targets[key] = _revision_dollars(row[amount].strip(), cell), cell
-        if stores.keys() - targets.keys():
+        if not require_all and not targets:
+            cell = _cell(header_line, location, header[location])
+            raise ValueError(f"{cell}: no annual targets. Add one signed-off target per store to report.")
+        if require_all and stores.keys() - targets.keys():
             cell = _cell(header_line, location, header[location])
             missing = ", ".join(repr(key) for key in sorted(stores.keys() - targets.keys()))
             raise ValueError(f"{cell}: missing annual targets for {missing}. Add one signed-off target per store.")
@@ -1040,25 +1083,39 @@ def main(argv=None):
     location_options = [
         parser.add_argument("--location-plan", action="append", type=Path, metavar="FILE",
                             help="CSV with monthly opening plans, targets and formats for daily POS sales."),
+        parser.add_argument("--location-calendar", action="append", type=Path, metavar="FILE",
+                            help="CSV with opening dates for selected store-months. Requires --location-plan."),
     ]
-    revision_options = [
-        parser.add_argument("--closed-months", action="append", type=Path, metavar="FILE",
-                            help="CSV with locked budgets by store and month. Requires --annual-targets and --location-plan."),
-        parser.add_argument("--annual-targets", action="append", type=Path, metavar="FILE",
-                            help="CSV with one signed-off annual target per store for --closed-months."),
-    ]
+    closed_months_option = parser.add_argument(
+        "--closed-months", action="append", type=Path, metavar="FILE",
+        help="CSV with locked budgets by store and month. Requires --annual-targets and --location-plan.",
+    )
+    targets_option = parser.add_argument(
+        "--annual-targets", action="append", type=Path, metavar="FILE",
+        help="CSV with one signed-off annual target per store for --closed-months or --close-month.",
+    )
+    revision_options = [closed_months_option, targets_option]
     comparison_options = [
         parser.add_argument("--compare-with", action="append", type=Path, metavar="FILE",
                             help="Adjusted location budget CSV or monthly revision CSV to compare with the original."),
         parser.add_argument("--budget-month", action="append", metavar="YYYY-MM", help="Month to compare."),
     ]
+    close_options = [
+        parser.add_argument("--close-month", action="append", metavar="YYYY-MM", help="Month to close from daily POS sales."),
+        parser.add_argument("--store-roster", action="append", type=Path, metavar="FILE",
+                            help="CSV with store IDs and names for --close-month."),
+        parser.add_argument("--approved-budget", action="append", type=Path, metavar="FILE",
+                            help="Approved monthly budget CSV for --close-month."),
+        parser.add_argument("--revised-budget", action="append", type=Path, metavar="FILE",
+                            help="Revised monthly budget CSV for --close-month."),
+    ]
     output_option = parser.add_argument("--output", action="append", type=Path, metavar="FILE",
                                         help="Monthly CSV path for --location-plan. Use CSV or Markdown with "
-                                             "--closed-months or --compare-with. A location budget CSV "
-                                             "has a separate annual check file ending in -annual.csv.")
+                                             "--closed-months, --compare-with, --location-calendar or --close-month. "
+                                             "Standard location budget CSVs have a separate annual check file ending in -annual.csv.")
     parser.add_argument("--details", action="store_true", help="Explain the budget basis on standard error.")
     args = parser.parse_args(argv)
-    for option in monthly_options + location_options + revision_options + comparison_options + [output_option]:
+    for option in monthly_options + location_options + revision_options + comparison_options + close_options + [output_option]:
         values = getattr(args, option.dest)
         if values is None:
             continue
@@ -1071,6 +1128,25 @@ def main(argv=None):
                     f"Keep one value for {flag}."
                 )
         setattr(args, option.dest, values[-1])
+    if any(getattr(args, option.dest) is not None for option in close_options):
+        from .month_close import build_month_close
+
+        for option in monthly_options + location_options + comparison_options + [closed_months_option]:
+            if getattr(args, option.dest) is not None:
+                parser.error(f"Remove {option.option_strings[0]} to build a month-close handoff.")
+        missing = [option.option_strings[0] for option in [*close_options, targets_option]
+                   if getattr(args, option.dest) is None]
+        if missing:
+            parser.error(f"A month-close handoff requires {', '.join(missing)}.")
+        try:
+            close_date = _location_date(args.close_month, "--close-month", monthly=True)
+        except ValueError as error:
+            parser.error(str(error))
+        output = args.output or Path("output/month-close.csv")
+        if output.suffix.lower() not in (".csv", ".md"):
+            parser.error(f"{output}: use a .csv or .md file with --output for a month-close handoff.")
+        return build_month_close(args.sales_csv, args.store_roster, args.approved_budget, args.revised_budget,
+                                 args.annual_targets, close_date, output, args.details)
     if args.compare_with is not None:
         for option in monthly_options + location_options + revision_options:
             if getattr(args, option.dest) is not None:
@@ -1087,6 +1163,8 @@ def main(argv=None):
         return _compare_location_budgets(args.sales_csv, args.compare_with, selected_date, output, args.details)
     if args.budget_month is not None:
         parser.error("--budget-month requires --compare-with.")
+    if args.location_calendar is not None and args.location_plan is None:
+        parser.error("--location-calendar requires --location-plan.")
     if args.closed_months is not None or args.annual_targets is not None:
         if args.location_plan is None or args.closed_months is None or args.annual_targets is None:
             parser.error("Use --location-plan, --closed-months, and --annual-targets together to revise a budget.")
@@ -1094,6 +1172,14 @@ def main(argv=None):
         for option in monthly_options:
             if getattr(args, option.dest) is not None:
                 parser.error(f"{option.option_strings[0]} is for monthly POS sales. Remove it with --location-plan.")
+        if args.location_calendar is not None:
+            from .location_calendar import build_calendar_budget
+
+            output = args.output or Path("output/location-budget-calendar.csv")
+            if output.suffix.lower() not in (".csv", ".md"):
+                parser.error(f"{output}: use a .csv or .md file with --output for a dated opening plan.")
+            return build_calendar_budget(args.sales_csv, args.location_plan, args.location_calendar, output,
+                                         args.details, closed_csv=args.closed_months, targets_csv=args.annual_targets)
         if args.closed_months is not None:
             output = args.output or Path("output/location-budget-revision.csv")
             if output.suffix.lower() not in (".csv", ".md"):
