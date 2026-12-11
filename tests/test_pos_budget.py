@@ -83,7 +83,7 @@ def test_pos_budget_help_identifies_required_monthly_options():
 
     assert result.returncode == 0, result.stderr
     help_text = " ".join(result.stdout.split())
-    assert ("--series {full_service,limited_service} Ontario restaurant format. "
+    assert ("--series {full_service,limited_service} Restaurant format. "
             "Required for monthly POS sales.") in help_text
     assert ("--annual-budget-cad ANNUAL_BUDGET_CAD Target in whole CAD dollars. "
             "Required for monthly POS sales.") in help_text
@@ -166,6 +166,111 @@ def test_pos_budget_accepts_compact_months_in_sales_and_opening_plan(tmp_path):
     assert [row["store_budget_cad"] for row in rows] == ["80000"] * 12
 
 
+@pytest.fixture
+def toast_sales_file(tmp_path):
+    source = tmp_path / "toast-monthly.csv"
+    source.write_text(
+        'Month,Net Sales,Orders\n'
+        'Jan 2025,"$61,210.40",2020\n'
+        'Feb-25,"$59,908.25",1987\n'
+        '3/31/2025,"$66,419.80",2199\n'
+        'Apr 2025,"$69,021.35",2201\n'
+        'May-25,"$74,505.70",2541\n'
+        '6/30/2025,"$77,628.20",2608\n'
+        'Jul 2025,"$81,704.65",2755\n'
+        'Aug-25,"$80,306.90",2691\n'
+        '9/30/2025,"$74,118.50",2532\n'
+        'Oct 2025,"$71,089.10",2350\n'
+        'Nov-25,"$69,410.30",2278\n'
+        '12/31/2025,"$79,451.85",2675\n',
+        encoding="utf-8",
+    )
+    return source
+
+
+@pytest.mark.parametrize("options", [
+    pytest.param((), id="inferred-headers"),
+    pytest.param(("--month-column", "Month", "--sales-column", "Net Sales"), id="mapped-headers"),
+])
+def test_pos_budget_accepts_toast_monthly_export_without_editing(tmp_path, toast_sales_file, options):
+    result = _run_budget(tmp_path, toast_sales_file, options=options)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "Used POS columns 'Month' and 'Net Sales'.\n"
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert [row["source_month"] for row in rows] == [f"2025-{month:02d}" for month in range(1, 13)]
+    assert rows[0]["net_sales_cad"] == "61210.40"
+    assert sum(int(row["store_budget_cad"]) for row in rows) == BUDGET
+
+
+def test_pos_budget_compares_toast_monthly_export_with_canada(tmp_path, toast_sales_file):
+    result = _run_budget(tmp_path, toast_sales_file, options=("--region", "Canada"))
+
+    assert result.returncode == 0, result.stderr
+    assert "Used POS columns 'Month' and 'Net Sales'." in result.stderr
+    assert "Used Canada sales from Statistics Canada" in result.stderr
+    reader = csv.DictReader(result.stdout.splitlines())
+    assert reader.fieldnames == [
+        "source_month", "net_sales_cad", "store_share_pct", "benchmark_share_pct",
+        "share_gap_pp", "store_budget_cad", "benchmark_budget_cad", "benchmark_region",
+    ]
+    rows = list(reader)
+    assert len(rows) == 12
+    assert {row["benchmark_region"] for row in rows} == {"Canada"}
+    assert rows[0]["source_month"] == "2025-01"
+    assert rows[0]["benchmark_budget_cad"] == "66729"
+    for column in ("store_budget_cad", "benchmark_budget_cad"):
+        assert sum(int(row[column]) for row in rows) == BUDGET
+
+
+def test_pos_budget_regional_opening_plan_uses_selected_benchmark(tmp_path):
+    result = _run_budget(
+        tmp_path, ROOT / "examples/pos-trading-days.csv",
+        options=("--days-open-column", "Trading Days", "--region", "Canada", "--details"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Canada rates use calendar days." in result.stderr
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert rows[1]["status"] == "historical_closed|benchmark_fallback"
+    assert rows[1]["benchmark_region"] == "Canada"
+    assert rows[1]["benchmark_daily_index"]
+    assert sum(int(row["benchmark_budget_cad"]) for row in rows) == BUDGET
+
+
+def test_pos_budget_prefers_exact_headers_over_aliases(tmp_path):
+    source = tmp_path / "with-aliases.csv"
+    source.write_text("Month,Net Sales CAD,Net Sales,month,net_sales_cad\n" + "".join(
+        f"ignored,ignored,ignored,2025-{month:02d},1000\n" for month in range(1, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "Used POS columns 'month' and 'net_sales_cad'.\n"
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert [row["net_sales_cad"] for row in rows] == ["1000.00"] * 12
+
+
+def test_pos_budget_rejects_ambiguous_sales_aliases(tmp_path):
+    source = tmp_path / "competing-headers.csv"
+    source.write_text("Month,Net Sales,Net Sales (CAD)\n" + "".join(
+        f"2025-{month:02d},1000,3000\n" for month in range(1, 13)
+    ), encoding="utf-8")
+
+    result = _run_budget(tmp_path, source)
+    selected = _run_budget(tmp_path, source, options=("--sales-column", "Net Sales"))
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    for detail in ("ambiguous", "Net Sales", "Net Sales (CAD)", "--sales-column"):
+        assert detail in result.stderr
+    assert selected.returncode == 0, selected.stderr
+    assert selected.stderr == "Used POS columns 'Month' and 'Net Sales'.\n"
+    rows = list(csv.DictReader(selected.stdout.splitlines()))
+    assert [row["net_sales_cad"] for row in rows] == ["1000.00"] * 12
+
+
 def test_pos_budget_warns_about_zero_sales_months_without_changing_csv(tmp_path):
     source = tmp_path / "closed-months.csv"
     source.write_text("month,net_sales_cad\n" + "".join(
@@ -198,6 +303,7 @@ def test_pos_budget_warns_about_zero_sales_months_without_changing_csv(tmp_path)
     ("month,net_sales_cad\n2025-01, \n", ("line 2", "column 2", "missing", "0 only for confirmed zero sales")),
     ("month,net_sales_cad\n ,100\n", ("line 2", "column 1", "missing", "YYYY-MM")),
     ("month,net_sales_cad\n2025-02-29T00:00:00.000,100\n", ("line 2", "column 1", "last day")),
+    ("month,net_sales_cad\n2/29/2025,100\n", ("line 2", "column 1", "last day")),
     ("month,net_sales_cad\n2025-02-28T12:00:00.000,100\n", ("line 2", "column 1", "midnight")),
     ('month,net_sales_cad\n2025-01,"100\n', ("line 2", "invalid CSV", "Close quoted fields")),
     ('month,net_sales_cad,location\n2025-01,"100" ,Main\n',

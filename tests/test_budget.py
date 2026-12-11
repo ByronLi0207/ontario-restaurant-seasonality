@@ -135,6 +135,46 @@ def test_prior_year_budget_requires_series(capsys):
     assert "--prior-year requires --series" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(("region", "slug", "january_budget", "years"), [
+    ("Canada", "canada", 66729, "2022 to 2025"),
+    ("British Columbia", "british-columbia", 68354, "2022 to 2025"),
+    ("Prince Edward Island", "prince-edward-island", 52343, "2024 to 2025"),
+])
+def test_budget_uses_selected_region_from_bundled_archive(tmp_path, capsys, region, slug, january_budget, years):
+    options = ["--series", "full_service", "--annual-budget-cad", "960000", "--output-dir", str(tmp_path)]
+    assert cli.main(options) == 0
+    ontario_csv = tmp_path / "annual-budget-full_service.csv"
+    original = ontario_csv.read_bytes()
+    capsys.readouterr()
+
+    assert cli.main([*options, "--region", region, "--details"]) == 0
+    captured = capsys.readouterr()
+    assert f"Used {region} sales shares." in captured.out
+    assert f"Statistics Canada data for {years}, retrieved 2026-12-01." in captured.out
+    assert captured.err == ""
+    assert ontario_csv.read_bytes() == original
+
+    rows = _csv_rows(tmp_path / f"annual-budget-full_service-{slug}.csv")
+    assert [row["month"] for row in rows] == [f"{month:02d}" for month in range(1, 13)]
+    assert sum(int(row["allocated_cad"]) for row in rows) == 960000
+    assert int(rows[0]["allocated_cad"]) == january_budget
+
+
+def test_regional_prior_year_and_report_mode(tmp_path, capsys):
+    assert cli.main([
+        "--series", "full_service", "--region", "Canada", "--prior-year", "--output-dir", str(tmp_path),
+    ]) == 0
+    rows = _csv_rows(tmp_path / "annual-budget-full_service-canada-prior-year.csv")
+    assert {row["source_year"] for row in rows} == {"2025"}
+    assert rows[0]["allocated_cad"] == "67386"
+    assert "Used 2025 Canada sales shares." in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as error:
+        cli.main(["--report", "--snapshot", "--region", "Canada"])
+    assert error.value.code == 2
+    assert "--region requires --series" in capsys.readouterr().err
+
+
 def test_custom_budget_csv_matches_report_allocations(tmp_path, monkeypatch, capsys):
     target = "1001"
     for series in ("full_service", "limited_service"):

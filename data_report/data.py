@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
-from .analysis import PERIODS, SERIES
+from .analysis import MONTHS, PERIODS, SERIES, YEARS
 
 
 TABLE = "21-10-0019-01"
@@ -31,7 +31,21 @@ SERIES_LABELS = {
     "Full-service restaurants [722511]": "full_service",
     "Limited-service eating places [722512]": "limited_service",
 }
-VECTORS = {"full_service": "v42170623", "limited_service": "v42170625"}
+DEFAULT_REGION = "Ontario"
+# Unadjusted receipts vectors for full-service and limited-service restaurants.
+REGIONS = {
+    "Canada": ("v42170563", "v42170565"),
+    "Newfoundland and Labrador": ("v42170573", "v42170575"),
+    "Prince Edward Island": ("v42170583", "v42170585"),
+    "Nova Scotia": ("v42170593", "v42170595"),
+    "New Brunswick": ("v42170603", "v42170605"),
+    "Quebec": ("v42170613", "v42170615"),
+    "Ontario": ("v42170623", "v42170625"),
+    "Manitoba": ("v42170633", "v42170635"),
+    "Saskatchewan": ("v42170643", "v42170645"),
+    "Alberta": ("v42170653", "v42170655"),
+    "British Columbia": ("v42170663", "v42170665"),
+}
 DATES = {f"{year}-{month:02d}": (year, month) for year, month in PERIODS}
 LEGACY_COLUMNS = ("reference_month", "series", "receipts_cad_thousands", "quality")
 COLUMNS = (*LEGACY_COLUMNS, "publication_symbol")
@@ -77,11 +91,15 @@ def download_archive() -> bytes:
     return content
 
 
-def _record(observations, reference_month, series, raw_value, quality, publication_symbol=None):
+def _record(observations, reference_month, series, raw_value, quality, publication_symbol=None, *,
+            allow_suppressed=False):
     if reference_month not in DATES or series not in SERIES:
         raise ValueError(f"Unexpected observation: {reference_month} {series}")
     if (series, reference_month) in observations:
         raise ValueError(f"Duplicate observation: {reference_month} {series}")
+    if allow_suppressed and (raw_value, quality, publication_symbol) == ("", "F", ""):
+        observations[series, reference_month] = None
+        return
     if not re.fullmatch(r"[1-9][0-9]*", raw_value or ""):
         raise ValueError(f"{reference_month} {series}: sales must be a positive integer")
     if quality not in {"A", "B", "C", "D", "E"}:
@@ -150,35 +168,38 @@ def _read_rows(reader, header, label):
         yield dict(zip(header, row))
 
 
-def _read_source(stream):
+def _read_source(stream, region, selected_series):
     label = "Statistics Canada CSV"
     reader = csv.reader(stream, strict=True)
     header = _read_header(reader, label)
     if not SOURCE_COLUMNS <= set(header):
         raise ValueError("Statistics Canada CSV is missing required columns")
+    vectors = dict(zip(SERIES, REGIONS[region]))
     observations = {}
     for row in _read_rows(reader, header, label):
         series = SERIES_LABELS.get(row["North American Industry Classification System (NAICS)"])
         reference_month = row["REF_DATE"]
         if (
             series is None
+            or (selected_series is not None and series != selected_series)
             or reference_month not in DATES
-            or row["GEO"] != "Ontario"
+            or row["GEO"] != region
             or row["Service detail"] != "Receipts"
             or row["Seasonal adjustment"] != "Unadjusted"
         ):
             continue
         if (row["UOM"], row["SCALAR_FACTOR"], row["DECIMALS"]) != ("Dollars", "thousands", "0"):
             raise ValueError(f"{reference_month} {series}: unexpected sales units")
-        if row["VECTOR"] != VECTORS[series]:
+        if row["VECTOR"] != vectors[series]:
             raise ValueError(f"{reference_month} {series}: unexpected Statistics Canada vector")
         if row["TERMINATED"] != "":
             raise ValueError(f"{reference_month} {series}: unsupported publication status")
-        _record(observations, reference_month, series, row["VALUE"], row["STATUS"], row["SYMBOL"])
+        _record(observations, reference_month, series, row["VALUE"], row["STATUS"], row["SYMBOL"],
+                allow_suppressed=selected_series is not None)
     return observations
 
 
-def dataset_from_archive(payload: bytes, retrieved_on: date) -> Dataset:
+def _read_archive(payload, region, series=None):
     try:
         with ZipFile(io.BytesIO(payload)) as archive:
             matches = [entry for entry in archive.infolist() if entry.filename == "21100019.csv"]
@@ -186,11 +207,15 @@ def dataset_from_archive(payload: bytes, retrieved_on: date) -> Dataset:
                 raise ValueError("Statistics Canada CSV is missing, ambiguous or too large")
             with archive.open(matches[0]) as member:
                 with io.TextIOWrapper(member, encoding="utf-8-sig", newline="") as stream:
-                    observations = _read_source(stream)
+                    return _read_source(stream, region, series)
     except (BadZipFile, EOFError, csv.Error, UnicodeDecodeError, NotImplementedError, zlib.error) as error:
         raise ValueError(
             "Could not read the Statistics Canada CSV archive. Retry or use --snapshot."
         ) from error
+
+
+def dataset_from_archive(payload: bytes, retrieved_on: date) -> Dataset:
+    observations = _read_archive(payload, DEFAULT_REGION)
     return _build_dataset(observations, "live download", retrieved_on, sha256(payload).hexdigest())
 
 
@@ -206,7 +231,7 @@ def load_live() -> Dataset:
     return dataset
 
 
-def load_snapshot(directory: Path) -> Dataset:
+def _read_snapshot_metadata(directory):
     try:
         metadata = json.loads((directory / "snapshot.json").read_text(encoding="utf-8"))
         metadata_date = date.fromisoformat(metadata["retrieved_on"])
@@ -215,11 +240,47 @@ def load_snapshot(directory: Path) -> Dataset:
         if not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
                    for value in (source_hash, checksum)):
             raise ValueError("invalid digest")
-        content = (directory / SNAPSHOT_NAME).read_bytes()
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise ValueError("Could not read release snapshot or its provenance") from error
+    return metadata, metadata_date
 
-    if sha256(content).hexdigest() != checksum:
+
+def load_regional_sales(directory, region, series):
+    """Read one region and format from the verified release archive."""
+    metadata, retrieved_on = _read_snapshot_metadata(directory)
+    path = directory / "archive" / f"21100019-eng-{retrieved_on}.zip"
+    with path.open("rb") as stream:
+        payload = stream.read(MAX_ARCHIVE_BYTES + 1)
+    if len(payload) > MAX_ARCHIVE_BYTES:
+        raise ValueError("Release source archive exceeds the archive size limit")
+    if sha256(payload).hexdigest() != metadata["source_zip_sha256"]:
+        raise ValueError("Release source archive checksum does not match its provenance")
+
+    observations = _read_archive(payload, region, series)
+    for reference_month in DATES:
+        if (series, reference_month) not in observations:
+            raise ValueError(f"{region}: input is missing {reference_month} for {series}")
+    # A suppressed month makes the annual total unknown, so omit the entire year.
+    years = tuple(year for year in YEARS if all(
+        observations[series, f"{year}-{month:02d}"] is not None for month in MONTHS
+    ))
+    if not years:
+        raise ValueError(f"{region}: no complete years of sales for {series}")
+    sales = {
+        (year, month): observations[series, f"{year}-{month:02d}"][0]
+        for year in years for month in MONTHS
+    }
+    return sales, years, retrieved_on.isoformat()
+
+
+def load_snapshot(directory: Path) -> Dataset:
+    metadata, metadata_date = _read_snapshot_metadata(directory)
+    try:
+        content = (directory / SNAPSHOT_NAME).read_bytes()
+    except OSError as error:
+        raise ValueError("Could not read release snapshot or its provenance") from error
+
+    if sha256(content).hexdigest() != metadata["snapshot_sha256"]:
         raise ValueError("Release snapshot checksum does not match its provenance")
     try:
         with io.StringIO(content.decode("utf-8"), newline="") as stream:
@@ -233,7 +294,8 @@ def load_snapshot(directory: Path) -> Dataset:
                 _record(observations, *(row[column] for column in columns))
     except (csv.Error, UnicodeDecodeError) as error:
         raise ValueError("Could not read release snapshot CSV") from error
-    dataset = _build_dataset(observations, "release snapshot", metadata_date, source_hash, columns=columns)
+    dataset = _build_dataset(observations, "release snapshot", metadata_date, metadata["source_zip_sha256"],
+                             columns=columns)
     expected_metadata = dict(dataset.provenance, source="live download")
     if columns == LEGACY_COLUMNS:
         expected_metadata.pop("publication_symbol_counts")

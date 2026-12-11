@@ -1,4 +1,4 @@
-"""Split an annual sales target into 12 months using Ontario restaurant sales."""
+"""Split an annual sales target into 12 months using Canadian restaurant sales."""
 
 import argparse
 import csv
@@ -13,9 +13,12 @@ from threading import Lock
 from .analysis import (
     MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema, sales_shares_for_year,
 )
-from .budget import DEFAULT_ANNUAL_BUDGET_CAD, allocate_annual_budget, annual_budget_shares, parse_annual_budget_cad
+from .budget import (
+    DEFAULT_ANNUAL_BUDGET_CAD, allocate_annual_budget, annual_budget_shares, load_budget_benchmark,
+    parse_annual_budget_cad,
+)
 from .chart_data import render_chart_html
-from .data import load_live, load_live_with_archive, load_snapshot
+from .data import DEFAULT_REGION, REGIONS, load_live, load_live_with_archive, load_snapshot
 from .publication import stage_generation
 
 
@@ -100,19 +103,20 @@ def _write_annual_budget(path, results, shares_by_series, annual_budget_cad, *, 
                                  annual_budget_cad, allocation[month]))
 
 
-def _build_budget(output_dir, series, annual_budget_cad, *, details=False, prior_year=False):
-    dataset = load_snapshot(SNAPSHOT_DIRECTORY)
-    result = analyze(dataset.sales)[series]
+def _build_budget(output_dir, series, annual_budget_cad, *, region=DEFAULT_REGION, details=False, prior_year=False):
+    result, years, retrieved_on = load_budget_benchmark(SNAPSHOT_DIRECTORY, series, region)
+    budget_name = f"annual-budget-{series}"
+    if region != DEFAULT_REGION:
+        budget_name += f"-{'-'.join(region.lower().split())}"
     if prior_year:
-        source_year = YEARS[-1]
+        source_year = years[-1]
         shares = sales_shares_for_year(result, source_year)
-        budget_name = f"annual-budget-{series}-prior-year.csv"
+        budget_name += "-prior-year"
     else:
         source_year = None
         shares = annual_budget_shares(result.monthly_profile)
-        budget_name = f"annual-budget-{series}.csv"
     output_dir.mkdir(parents=True, exist_ok=True)
-    budget_path = output_dir / budget_name
+    budget_path = output_dir / f"{budget_name}.csv"
     overwritten = False
     with TemporaryDirectory(prefix=".budget-", dir=output_dir) as scratch:
         pending = Path(scratch) / budget_path.name
@@ -130,11 +134,18 @@ def _build_budget(output_dir, series, annual_budget_cad, *, details=False, prior
               file=sys.stderr)
     print(f"Split CAD {annual_budget_cad:,} across 12 months for {FORMAT_NAMES[series]}.")
     if source_year is not None:
-        print(f"Used {source_year} Ontario sales shares.")
+        print(f"Used {source_year} {region} sales shares.")
+    elif region != DEFAULT_REGION:
+        print(f"Used {region} sales shares.")
     print(f"Open {budget_path}.")
-    if details:
-        years = f"{YEARS[0]} to {YEARS[-1]}" if source_year is None else str(source_year)
-        print(f"Statistics Canada data for {years}, retrieved {dataset.provenance['retrieved_on']}.")
+    if details or (source_year is None and years != YEARS):
+        if source_year is not None:
+            year_label = str(source_year)
+        elif len(years) > 1 and years[-1] - years[0] + 1 == len(years):
+            year_label = f"{years[0]} to {years[-1]}"
+        else:
+            year_label = ", ".join(map(str, years))
+        print(f"Statistics Canada data for {year_label}, retrieved {retrieved_on}.")
 
 
 def _write_ranks(path, results):
@@ -248,8 +259,12 @@ def main(argv=None):
         help="Annual sales target in whole CAD dollars per format (default: %(default)s).",
     )
     parser.add_argument(
+        "--region", choices=REGIONS,
+        help="Sales benchmark for --series (default: Ontario).",
+    )
+    parser.add_argument(
         "--prior-year", action="store_true",
-        help=f"Use {YEARS[-1]} Ontario sales shares, the latest year in the included data. Requires --series.",
+        help="Use the latest complete year's sales shares in the included data. Requires --series.",
     )
     parser.add_argument(
         "--details", action="store_true",
@@ -260,6 +275,8 @@ def main(argv=None):
         parser.error("--annual-budget-cad must be nonnegative")
     if args.prior_year and args.report:
         parser.error("--prior-year requires --series. Remove --prior-year to build the report.")
+    if args.region is not None and args.report:
+        parser.error("--region requires --series.")
     if args.save_source_zip and not args.report:
         parser.error("--save-source-zip requires --report")
     if args.snapshot and args.save_source_zip:
@@ -270,7 +287,8 @@ def main(argv=None):
                    save_source_zip=args.save_source_zip, details=args.details)
         else:
             _build_budget(args.output_dir, args.series, args.annual_budget_cad,
-                          details=args.details, prior_year=args.prior_year)
+                          region=args.region or DEFAULT_REGION, details=args.details,
+                          prior_year=args.prior_year)
     except (OSError, ValueError) as error:
         task = "build the report" if args.report else "write the budget CSV"
         print(f"Could not {task}. {error}", file=sys.stderr)

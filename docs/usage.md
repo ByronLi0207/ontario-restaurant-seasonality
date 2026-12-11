@@ -16,9 +16,17 @@ The file name includes the format. A rerun in the same folder warns when it repl
 Use `--output-dir output/ontario` to save the budget in a different folder.
 Use `--details` to see the benchmark source and retrieval date.
 
+Use `--region Canada` or a province name such as `--region "British Columbia"` to use the bundled Statistics Canada receipts for that region. The Prince Edward Island full-service median uses 2024 and 2025 because the two earlier years contain unpublished months.
+
+```sh
+python3 -m data_report --series full_service --annual-budget-cad 960000 --region Canada
+```
+
+The command writes `output/annual-budget-full_service-canada.csv`. Its January allocation is CAD 66,729.
+
 ### Use the latest year's sales shares
 
-The default budget uses the median monthly sales pattern from 2022 to 2025 to reflect several years of provincial sales. Use `--prior-year` to split the target in proportion to each month's share of Ontario sales in the latest complete year in the bundled data, 2025.
+The default budget uses the median monthly sales pattern from 2022 to 2025 to reflect several years of provincial sales. Use `--prior-year` to split the target in proportion to each month's share of the selected region's sales in the latest complete year in the bundled data, 2025.
 
 ```sh
 python3 -m data_report --series full_service --annual-budget-cad 960000 --prior-year
@@ -38,7 +46,7 @@ See the [retrospective allocation table](../examples/report.md#retrospective-all
 
 Put your point-of-sale (POS) records in a UTF-8 CSV with one row for each month of a calendar year. Total transactions by month. Use headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Quote amounts that contain commas. The year's sales must be positive.
 
-The month column also accepts `YYYYMM` such as `202501`, ISO month-end dates such as `2025-01-31`, and midnight timestamps such as `2025-01-31T00:00:00.000`. The same formats work in a separate opening schedule. Run the command from the checkout using the path to your CSV.
+The month column also accepts `YYYYMM` such as `202501`, ISO month-end dates such as `2025-01-31`, and midnight timestamps such as `2025-01-31T00:00:00.000`. Use English labels such as `Jan 2025` or `Jan-25` (two-digit years mean 2000–2099), or month-end dates in month/day/year order such as `1/31/2025`. The same formats work in a separate opening schedule. Run the command from the checkout using the path to your CSV.
 
 Enter zero only when sales really were zero. Recover missing sales before running the command. For example, if February 2025 had no sales, the command prints this warning separately from the CSV.
 
@@ -60,7 +68,19 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 
 The share gap is store minus Ontario, in percentage points. The tool computes the gap before rounding the displayed shares. Each of the two budget columns adds up to the annual target.
 
-Use `--month-column` and `--sales-column` to read different POS headers with the same CSV output columns.
+The command recognizes common POS headers such as `Month` and `Net Sales` when the standard headers are absent and prints the columns it matched on standard error. Use `--month-column` and `--sales-column` to select other headers or resolve an ambiguous match.
+
+```sh
+python3 -m data_report.pos_budget examples/pos-month-labels.csv --series full_service --annual-budget-cad 960000
+```
+
+```csv
+source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_budget_cad,ontario_budget_cad
+2025-01,61210.40,7.0782,6.9856,0.0926,67951,67061
+```
+
+Add `--region Canada` or a province name to compare the same store with that benchmark. A non-Ontario CSV identifies the region in `benchmark_region` and uses `benchmark_share_pct` and `benchmark_budget_cad`.
+
 Use `--plan-year 2027` to add `budget_month`, `series`, `budget_gap_cad`, and `basis` to the CSV.
 `source_month` still names the month in the POS file. `budget_gap_cad` is the store budget minus the Ontario budget.
 Use `--details` to see how the tool calculates the store and Ontario shares. The explanation stays on screen. `> store-budget.csv` saves only the CSV.
@@ -80,7 +100,7 @@ To reuse the open days from your sales records, leave out the plan. The budget t
 
 Enter 0 days for a closure. The CSV shows day counts, daily sales rates, and a status for each month. The daily index columns show each rate as a percentage of its average.
 
-A store that was closed for a whole month has no sales per open day for that month. If it reopens, the tool scales Ontario's daily rate to the store's past sales and flags the month as `ontario_fallback`.
+A store that was closed for a whole month has no sales per open day for that month. If it reopens, the tool scales the selected region's daily rate to the store's past sales and flags the month as `ontario_fallback` for Ontario or `benchmark_fallback` for another region.
 
 ```sh
 python3 -m data_report.pos_budget examples/pos-trading-days.csv --month-column "Report Month" --sales-column "Net Sales" --days-open-column "Trading Days" --series full_service --annual-budget-cad 960000

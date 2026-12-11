@@ -4,10 +4,21 @@ from argparse import ArgumentTypeError
 from collections.abc import Mapping
 from fractions import Fraction
 
-from .analysis import MonthSummary
+from .analysis import YEARS, MonthSummary, analyze_series
+from .data import DEFAULT_REGION, load_regional_sales, load_snapshot
 
 
 DEFAULT_ANNUAL_BUDGET_CAD = 960_000
+
+
+def load_budget_benchmark(directory, series, region):
+    """Return the sales profile, complete years, and release retrieval date."""
+    if region == DEFAULT_REGION:
+        dataset = load_snapshot(directory)
+        sales, years, retrieved_on = dataset.sales[series], YEARS, dataset.provenance["retrieved_on"]
+    else:
+        sales, years, retrieved_on = load_regional_sales(directory, region, series)
+    return analyze_series(series, sales, years), years, retrieved_on
 
 
 def parse_annual_budget_cad(value: str) -> int:

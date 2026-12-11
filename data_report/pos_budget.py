@@ -1,4 +1,4 @@
-"""Split a restaurant sales target using its POS history and the Ontario benchmark."""
+"""Split a restaurant sales target using its POS history and a Canadian sales benchmark."""
 
 import argparse
 import csv
@@ -14,18 +14,27 @@ from shutil import copy2
 from tempfile import TemporaryDirectory
 
 from .analysis import MONTHS, SERIES, analyze
-from .budget import allocate_annual_budget, annual_budget_shares, parse_annual_budget_cad
-from .data import SERIES_LABELS, load_snapshot
+from .budget import allocate_annual_budget, annual_budget_shares, load_budget_benchmark, parse_annual_budget_cad
+from .data import DEFAULT_REGION, REGIONS, SERIES_LABELS, load_snapshot
 
 
 _REFERENCE_MONTH = re.compile(
     r"([0-9]{4})-(0[1-9]|1[0-2])(?:-([0-9]{2})(?:T00:00:00(?:\.0+)?)?)?"
 )
+_NAMED_MONTH = re.compile(r"([a-z]+)(?:[ \t]+([0-9]{4})|-([0-9]{2}|[0-9]{4}))")
+_MONTH_NAMES = {
+    spelling: month
+    for month, name in enumerate(
+        "january february march april may june july august september october november december".split(), 1,
+    )
+    for spelling in (name, name[:3])
+}
 _AMOUNT = re.compile(r"\$?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.([0-9]{1,2}))?")
 _UNDECODED_BYTE = re.compile("[\udc80-\udcff]")
 _YEAR_FIRST_DATE = re.compile(r"([0-9]{4})([-/])([0-9]{1,2})\2([0-9]{1,2})")
 _MONTH_FIRST_DATE = re.compile(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})")
 _BUDGET_MONTH = re.compile(r"([0-9]{4})-(0[1-9]|1[0-2])")
+_SALES_MONTH_HEADERS = ("Report Month", "Sales Month")
 _NET_SALES_HEADERS = ("Net Sales (CAD)", "Net Sales", "Net Sales CAD")
 _LOCATION_HEADERS = (
     "Store ID", "Budget month", "Planned open days", "Store budget (CAD)", "Ontario budget (CAD)",
@@ -96,6 +105,28 @@ def _column(header, line, field, flag=None, required=True):
     return None
 
 
+def _monthly_column(header, line, requested, default, flag, aliases):
+    field = default if requested is None else requested
+    exact = field.strip()
+    if not exact:
+        return _column(header, line, field, flag), False
+    names = (field, *aliases) if requested is None else (field,)
+    accepted = {_header_name(name) for name in names}
+    candidates = [index for index, name in enumerate(header) if _header_name(name) in accepted]
+    matches = [index for index in candidates if header[index] == exact] or candidates
+    if len(matches) > 1:
+        fields = [header[index] for index in matches]
+        if len({_header_name(name) for name in fields}) == 1:
+            raise ValueError(f"{_cell(line, matches[1], field)}: duplicate header. Keep one column with this name.")
+        choices = ", ".join(repr(name) for name in fields)
+        raise ValueError(f"line {line}: ambiguous headers for {field!r}: {choices}. Choose one with {flag}.")
+    if matches:
+        column = matches[0]
+        adapted = len(candidates) > 1 or (requested is None and header[column] != default)
+        return column, adapted
+    return _column(header, line, field, flag), False
+
+
 def _sized_rows(records, header):
     for line, row in records:
         if len(row) < len(header):
@@ -113,40 +144,60 @@ def _sized_rows(records, header):
         yield line, row
 
 
+def _reporting_month(reference, cell):
+    if not reference:
+        raise ValueError(f"{cell}: missing month. Enter the month in YYYY-MM format.")
+    if re.fullmatch(r"[0-9]{6}", reference):
+        reference = f"{reference[:4]}-{reference[4:]}"
+    iso = _REFERENCE_MONTH.fullmatch(reference)
+    named = _NAMED_MONTH.fullmatch(reference.casefold())
+    month_first = _MONTH_FIRST_DATE.fullmatch(reference)
+    day = None
+    if iso:
+        year, month = int(iso[1]), int(iso[2])
+        day = iso[3]
+    elif named:
+        month = _MONTH_NAMES.get(named[1], 0)
+        raw_year = named[2] or named[3]
+        year = int(raw_year) + (2000 if len(raw_year) == 2 else 0)
+    elif month_first:
+        year, month = int(month_first[3]), int(month_first[1])
+        day = month_first[2]
+    else:
+        year = month = 0
+    if not year or not 1 <= month <= 12:
+        raise ValueError(
+            f"{cell}: use YYYY-MM, YYYYMM, a month name such as Jan 2025 or Jan-25, "
+            "or a month-end date in ISO format at midnight or M/D/YYYY format."
+        )
+    if day is not None and int(day) != monthrange(year, month)[1]:
+        raise ValueError(f"{cell}: use the last day of the reporting month or YYYY-MM.")
+    return year, month, iso is None
+
+
 def _calendar_rows(records, header_line, header, month_column, month_field):
     year = None
     seen = set()
     for line, row in _sized_rows(records, header):
-        reference = row[month_column].strip()
         month_cell = _cell(line, month_column, month_field)
-        if not reference:
-            raise ValueError(f"{month_cell}: missing month. Enter the month in YYYY-MM format.")
-        if re.fullmatch(r"[0-9]{6}", reference):
-            reference = f"{reference[:4]}-{reference[4:]}"
-        period = _REFERENCE_MONTH.fullmatch(reference)
-        if period is None or period[1] == "0000":
-            raise ValueError(f"{month_cell}: use YYYY-MM, YYYYMM, or an ISO month-end date at midnight.")
-        row_year, raw_month, day = period.groups()
-        month = int(raw_month)
-        if day is not None and int(day) != monthrange(int(row_year), month)[1]:
-            raise ValueError(f"{month_cell}: use the last day of the reporting month or YYYY-MM.")
-        reference = f"{row_year}-{raw_month}"
+        row_year, month, new_label = _reporting_month(row[month_column].strip(), month_cell)
+        reference = f"{row_year:04d}-{month:02d}"
         if year is None:
             year = row_year
         if row_year != year:
             raise ValueError(
-                f"{month_cell}: expected a month in {year}, found {reference}. "
+                f"{month_cell}: expected a month in {year:04d}, found {reference}. "
                 "Supply rows from one calendar year."
             )
         if month in seen:
             raise ValueError(f"{month_cell}: duplicate month {reference}. Keep one row per month.")
         seen.add(month)
-        yield line, row, int(year), month
+        yield line, row, year, month, new_label
 
     month_header = _cell(header_line, month_column, month_field)
     if year is None:
         raise ValueError(f"{month_header}: expected 12 monthly rows. Add one row for each month of a calendar year.")
-    missing = [f"{year}-{month:02d}" for month in MONTHS if month not in seen]
+    missing = [f"{year:04d}-{month:02d}" for month in MONTHS if month not in seen]
     if missing:
         raise ValueError(f"{month_header}: missing months {', '.join(missing)}. Add one row per missing month.")
 
@@ -199,8 +250,13 @@ def _check_plan(planned_days, sales, days_open, cell):
 
 def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file, plan_year):
     with _csv_input(path) as (records, header_line, header):
-        month_column = _column(header, header_line, month_field, "--month-column")
-        amount_column = _column(header, header_line, amount_field, "--sales-column")
+        month_column, month_adapted = _monthly_column(
+            header, header_line, month_field, "month", "--month-column", _SALES_MONTH_HEADERS,
+        )
+        amount_column, amount_adapted = _monthly_column(
+            header, header_line, amount_field, "net_sales_cad", "--sales-column", _NET_SALES_HEADERS,
+        )
+        month_field, amount_field = header[month_column], header[amount_column]
         plan_column = _column(header, header_line, "planned_days", required=False)
         days_name = "days_open" if days_field is None else days_field
         days_column = _column(
@@ -222,7 +278,9 @@ def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file, 
         sales = {}
         days_open = {}
         planned_days = {}
-        for line, row, year, month in _calendar_rows(records, header_line, header, month_column, month_field):
+        adapted = month_adapted or amount_adapted
+        for line, row, year, month, new_label in _calendar_rows(records, header_line, header, month_column, month_field):
+            adapted = adapted or new_label
             amount_cell = _cell(line, amount_column, amount_field)
             sales[month] = _read_amount(row[amount_column].strip(), amount_cell)
             if days_column is not None:
@@ -259,7 +317,7 @@ def _read_monthly_sales(path, month_field, amount_field, days_field, plan_file, 
             )
         if plan_column is not None:
             _check_plan(planned_days, sales, days_open, _cell(header_line, plan_column, "planned_days"))
-        return year, sales, days_open, planned_days
+        return year, sales, days_open, planned_days, (month_field, amount_field), adapted
 
 
 def _read_planned_days(path, sales, days_open, plan_year):
@@ -267,7 +325,7 @@ def _read_planned_days(path, sales, days_open, plan_year):
         month_column = _column(header, header_line, "month")
         days_column = _column(header, header_line, "planned_days")
         planned_days = {}
-        for line, row, year, month in _calendar_rows(records, header_line, header, month_column, "month"):
+        for line, row, year, month, _ in _calendar_rows(records, header_line, header, month_column, "month"):
             if plan_year is not None and year != plan_year:
                 month_cell = _cell(line, month_column, "month")
                 raise ValueError(
@@ -295,28 +353,28 @@ def _shares(weights):
 
 
 def _daily_budget_rates(benchmark, sales, days_open):
-    ontario_rates = {month: benchmark.daily_profile[month].median for month in MONTHS}
+    benchmark_rates = {month: benchmark.daily_profile[month].median for month in MONTHS}
     historic_days = sum(days_open.values())
     store_average = Fraction(sum(sales.values()), 100 * historic_days)
     # Compare both shapes over the same historical schedule.
-    ontario_average = sum(rate * days_open[month] for month, rate in ontario_rates.items()) / historic_days
+    benchmark_average = sum(rate * days_open[month] for month, rate in benchmark_rates.items()) / historic_days
     store_rates = {
         month: Fraction(sales[month], 100 * days_open[month])
         for month in MONTHS if days_open[month]
     }
     budget_rates = {
-        month: store_rates.get(month, rate * store_average / ontario_average)
-        for month, rate in ontario_rates.items()
+        month: store_rates.get(month, rate * store_average / benchmark_average)
+        for month, rate in benchmark_rates.items()
     }
-    return ontario_rates, store_rates, budget_rates, store_average, ontario_average
+    return benchmark_rates, store_rates, budget_rates, store_average, benchmark_average
 
 
-def _daily_budget(benchmark, sales, days_open, planned_days):
-    ontario_rates, store_rates, budget_rates, store_average, ontario_average = _daily_budget_rates(
+def _daily_budget(benchmark, sales, days_open, planned_days, *, fallback_status="ontario_fallback"):
+    benchmark_rates, store_rates, budget_rates, store_average, benchmark_average = _daily_budget_rates(
         benchmark, sales, days_open,
     )
     store_shares = _shares({month: budget_rates[month] * planned_days[month] for month in MONTHS})
-    ontario_shares = _shares({month: ontario_rates[month] * planned_days[month] for month in MONTHS})
+    benchmark_shares = _shares({month: benchmark_rates[month] * planned_days[month] for month in MONTHS})
     daily_rows = {}
     for month in MONTHS:
         actual, planned = days_open[month], planned_days[month]
@@ -324,47 +382,54 @@ def _daily_budget(benchmark, sales, days_open, planned_days):
         if not planned:
             status.append("planned_closed")
         elif not actual:
-            status.append("ontario_fallback")
+            status.append(fallback_status)
         daily_rows[month] = (
             actual, planned,
             _two_decimals(store_rates[month]) if actual else "",
             _two_decimals(100 * store_rates[month] / store_average) if actual else "",
-            _two_decimals(100 * ontario_rates[month] / ontario_average),
+            _two_decimals(100 * benchmark_rates[month] / benchmark_average),
             _two_decimals(budget_rates[month]) if actual or planned else "",
             "|".join(status) or "open",
         )
-    return store_shares, ontario_shares, daily_rows
+    return store_shares, benchmark_shares, daily_rows
 
 
-def _write_budget(output, year, sales, series, target, benchmark, budget_year, days_open, planned_days):
+def _write_budget(output, year, sales, series, target, benchmark, budget_year, days_open, planned_days, *, region):
+    benchmark_column = "ontario" if region == DEFAULT_REGION else "benchmark"
     if days_open:
-        store_shares, ontario_shares, daily_rows = _daily_budget(benchmark, sales, days_open, planned_days)
+        store_shares, benchmark_shares, daily_rows = _daily_budget(
+            benchmark, sales, days_open, planned_days, fallback_status=f"{benchmark_column}_fallback",
+        )
     else:
-        ontario_shares = annual_budget_shares(benchmark.monthly_profile)
+        benchmark_shares = annual_budget_shares(benchmark.monthly_profile)
         store_shares = _shares({month: Fraction(amount) for month, amount in sales.items()})
     store_budget = allocate_annual_budget(store_shares, target)
-    ontario_budget = allocate_annual_budget(ontario_shares, target)
+    benchmark_budget = allocate_annual_budget(benchmark_shares, target)
 
     writer = csv.writer(output, lineterminator="\n")
-    header = ("source_month", "net_sales_cad", "store_share_pct", "ontario_share_pct",
-              "share_gap_pp", "store_budget_cad", "ontario_budget_cad")
+    header = ("source_month", "net_sales_cad", "store_share_pct", f"{benchmark_column}_share_pct",
+              "share_gap_pp", "store_budget_cad", f"{benchmark_column}_budget_cad")
     if budget_year is not None:
         header += ("budget_month", "series", "budget_gap_cad", "basis")
     if days_open:
         header += ("days_open", "planned_days", "store_sales_per_open_day_cad", "store_daily_index",
-                   "ontario_daily_index", "budget_basis_cad_per_day", "status")
+                   f"{benchmark_column}_daily_index", "budget_basis_cad_per_day", "status")
+    if region != DEFAULT_REGION:
+        header += ("benchmark_region",)
     writer.writerow(header)
     for month in MONTHS:
         dollars, cents = divmod(sales[month], 100)
         store = store_shares[month]
-        ontario = ontario_shares[month]
+        reference_share = benchmark_shares[month]
         row = (f"{year:04d}-{month:02d}", f"{dollars}.{cents:02d}", _percent(store),
-               _percent(ontario), _percent(store - ontario), store_budget[month], ontario_budget[month])
+               _percent(reference_share), _percent(store - reference_share), store_budget[month], benchmark_budget[month])
         if budget_year is not None:
             basis = "sales_per_open_day" if days_open else "monthly_sales"
-            row += (f"{budget_year:04d}-{month:02d}", series, store_budget[month] - ontario_budget[month], basis)
+            row += (f"{budget_year:04d}-{month:02d}", series, store_budget[month] - benchmark_budget[month], basis)
         if days_open:
             row += daily_rows[month]
+        if region != DEFAULT_REGION:
+            row += (region,)
         writer.writerow(row)
 
 
@@ -1079,11 +1144,13 @@ def main(argv=None):
     parser.add_argument("sales_csv", type=Path, help="POS sales CSV or original location budget with --compare-with.")
     monthly_options = [
         parser.add_argument("--series", action="append", choices=SERIES,
-                            help="Ontario restaurant format. Required for monthly POS sales."),
+                            help="Restaurant format. Required for monthly POS sales."),
         parser.add_argument("--annual-budget-cad", action="append", type=parse_annual_budget_cad,
                             help="Target in whole CAD dollars. Required for monthly POS sales."),
+        parser.add_argument("--region", action="append", choices=REGIONS,
+                            help="Benchmark for monthly POS sales (default: Ontario)."),
         parser.add_argument("--month-column", action="append",
-                            help="POS header for YYYY-MM, YYYYMM, or ISO month-end dates."),
+                            help="POS header for month labels such as YYYY-MM, Jan 2025, Jan-25, or 1/31/2025."),
         parser.add_argument("--sales-column", action="append", help="POS header for net sales before tax in CAD."),
         parser.add_argument("--days-open-column", action="append",
                             help="POS header for actual days open (default: days_open)."),
@@ -1213,11 +1280,10 @@ def main(argv=None):
         parser.error("--annual-budget-cad must be nonnegative")
     if args.plan_year is not None and not 1 <= args.plan_year <= 9999:
         parser.error("--plan-year must be a calendar year from 1 to 9999")
+    region = args.region or DEFAULT_REGION
     try:
-        year, sales, days_open, planned_days = _read_monthly_sales(
-            args.sales_csv,
-            "month" if args.month_column is None else args.month_column,
-            "net_sales_cad" if args.sales_column is None else args.sales_column,
+        year, sales, days_open, planned_days, input_headers, adapted = _read_monthly_sales(
+            args.sales_csv, args.month_column, args.sales_column,
             args.days_open_column, args.planned_days, args.plan_year,
         )
         budget_year = args.plan_year
@@ -1230,7 +1296,17 @@ def main(argv=None):
             planned_days = days_open
 
         snapshot = Path(__file__).resolve().parents[1] / "data"
-        benchmark = analyze(load_snapshot(snapshot).sales)[args.series]
+        benchmark, years, retrieved_on = load_budget_benchmark(snapshot, args.series, region)
+        if len(years) > 1 and years[-1] - years[0] + 1 == len(years):
+            year_label = f"{years[0]}–{years[-1]}"
+        else:
+            year_label = ", ".join(map(str, years))
+        if args.details or adapted:
+            month_header, sales_header = input_headers
+            print(f"Used POS columns {month_header!r} and {sales_header!r}.", file=sys.stderr)
+        if region != DEFAULT_REGION:
+            print(f"Used {region} sales from Statistics Canada ({year_label}), retrieved {retrieved_on}.",
+                  file=sys.stderr)
         if budget_year is not None or args.details:
             restaurant_format = next(
                 label.split(" [", 1)[0].lower() for label, series in SERIES_LABELS.items() if series == args.series
@@ -1241,24 +1317,25 @@ def main(argv=None):
         if args.details:
             if days_open:
                 print(
-                    "Ontario rates use calendar days. Both daily indexes use the store's historical open "
-                    "days as weights. Reopened months use Ontario rates scaled to historical store sales. "
+                    f"{region} rates use calendar days. Both daily indexes use the store's historical open "
+                    f"days as weights. Reopened months use {region} rates scaled to historical store sales. "
                     "Each budget weights its rates by the planned days.",
                     file=sys.stderr,
                 )
             else:
-                print("Store shares use the input year's sales. Ontario shares use 2022–2025 monthly medians.",
+                print(f"Store shares use the input year's sales. {region} shares use {year_label} monthly medians.",
                       file=sys.stderr)
         _write_budget(sys.stdout, year, sales, args.series, args.annual_budget_cad,
-                      benchmark, budget_year, days_open, planned_days)
+                      benchmark, budget_year, days_open, planned_days, region=region)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
     zero_sales = [f"{year}-{month:02d}" for month in MONTHS if sales[month] == 0]
     if zero_sales and not days_open:
+        budget_column = "Ontario budget" if region == DEFAULT_REGION else "benchmark_budget_cad"
         print(
             f"The store budget assigns CAD 0 to {', '.join(zero_sales)} because sales were zero. "
-            "If the store will be open in those months, review the Ontario budget column.",
+            f"If the store will be open in those months, review the {budget_column} column.",
             file=sys.stderr,
         )
     return 0

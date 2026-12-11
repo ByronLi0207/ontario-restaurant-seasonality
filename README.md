@@ -57,9 +57,9 @@ or the [chart data](examples/chart-data.md).
 
 ## Data and limits
 
-Both budget commands use the bundled 2022–2025 Ontario sales. The totals cover the whole
-province and reflect the prices in each year. Trading days and the number of locations can also
-affect the totals. Use your own records to set a store's operating budget.
+Budget commands default to bundled 2022–2025 Ontario sales. Regional totals reflect the prices
+in each year. Trading days and the number of locations can also affect the totals.
+Use your own records to set a store's operating budget.
 
 ## Tests
 
@@ -69,7 +69,7 @@ uv run --locked pytest -q
 
 ## Licence and data sources
 
-The source is the unadjusted Ontario series in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng).
+The source is unadjusted receipts in [Statistics Canada Table 21-10-0019-01](https://doi.org/10.25318/2110001901-eng).
 
 Adapted from Statistics Canada, Monthly survey of food services and drinking places, Table 21-10-0019-01, January 2022 to December 2025. This does not constitute an endorsement by Statistics Canada of this product. The data are under the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence); see [data/README.md](data/README.md).
 
