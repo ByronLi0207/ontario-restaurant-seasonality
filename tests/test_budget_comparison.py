@@ -79,7 +79,8 @@ def test_comparison_csv_contains_only_the_selected_month_by_store(tmp_path, budg
     assert list(output.parent.iterdir()) == [output]
 
 
-def test_comparison_writes_a_single_markdown_report(tmp_path, budgets):
+@pytest.mark.parametrize(("before_days", "after_days", "expected_days"), [("0", "", "0 → —"), ("25", "25", "25")])
+def test_comparison_writes_a_single_markdown_report(tmp_path, budgets, before_days, after_days, expected_days):
     store = "Caf\u00e9|02"
     for path in budgets:
         rows = _read_csv(path)
@@ -87,9 +88,9 @@ def test_comparison_writes_a_single_markdown_report(tmp_path, budgets):
             if row and row[0] == "17":
                 row[0] = store
                 if row[1] == "2027-02":
-                    row[-1] = "0"
+                    row[-1] = before_days
                 elif row[1] == "2027/2/1":
-                    row[-1] = ""
+                    row[-1] = after_days
         _write_csv(path, rows)
 
     output = tmp_path / "approval.md"
@@ -109,7 +110,7 @@ def test_comparison_writes_a_single_markdown_report(tmp_path, budgets):
     assert "| Group total | 39600 | 39600 | 0 | Target unchanged |" in plain
     assert result.stdout.splitlines()[1] == "Open approval.md."
     escaped_store = store.replace("|", "\\|")
-    assert f"| {escaped_store} | 2000 | 2100 | 100 | 0 → — |" in plain
+    assert f"| {escaped_store} | 2000 | 2100 | 100 | {expected_days} |" in plain
     assert set(tmp_path.iterdir()) == {*budgets, output}
 
 

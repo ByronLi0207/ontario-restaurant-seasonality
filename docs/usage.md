@@ -151,7 +151,7 @@ Period,Store ID,Original (CAD),Adjusted (CAD),Change (CAD)
 
 The comparison checks that each store's annual budget matches its annual Ontario budget for each plan. Import `Store ID` and `Period` as Text to keep leading zeroes and month labels.
 
-Add `--output output/approval.md` to write a Markdown approval report. It shows the input file names and the review month above the tables. The report includes the group total, group changes in other months, and the annual target check. Where the inputs provide planned open days, the store table shows them from original to adjusted, such as `24 → 16` for `NL-017`.
+Add `--output output/approval.md` to write a Markdown approval report. It shows the input file names and the review month above the tables. The report includes the group total, group changes in other months, and the annual target check. The store table shows matching planned open days as one count, such as `25` for `NL-042`. A change appears from original to adjusted, such as `24 → 16` for `NL-017`.
 
 ## Read or rebuild the report
 

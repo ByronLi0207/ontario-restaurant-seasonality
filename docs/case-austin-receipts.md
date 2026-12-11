@@ -59,14 +59,7 @@ source_month,net_sales_cad,store_share_pct,ontario_share_pct,share_gap_pp,store_
 2025-12,302339.95,8.5190,9.4575,-0.9385,302340,335647
 ```
 
-Run `python3 -m data_report.pos_budget --help` to see all options. The help includes these budget inputs.
-
-```text
-  --series {full_service,limited_service}
-                        Ontario restaurant format.
-  --annual-budget-cad ANNUAL_BUDGET_CAD
-                        Target in whole CAD dollars.
-```
+Run `python3 -m data_report.pos_budget --help` to see all options.
 
 `net_sales_cad` holds the converted beverage and cover receipts in this case.
 March had the largest receipt share, 9.2062%. The two March budgets are CAD 326,727 using the outlet's receipts and CAD 285,380 using Ontario's pattern.

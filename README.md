@@ -42,6 +42,8 @@ Run these commands from the repository root after cloning.
 | [Budget with real beverage receipts](docs/case-austin-receipts.md#use-the-bundled-receipts) | `python3 -m data_report.pos_budget examples/austin-2025-cad.csv --series full_service --annual-budget-cad 3549006 > austin-budget.csv` |
 | [Rebuild the Ontario report](docs/usage.md#read-or-rebuild-the-report) | `uv run --locked python -m data_report --report --snapshot` |
 
+See how to [budget several stores](docs/usage.md#budget-several-stores) and [compare two budgets for approval](docs/usage.md#compare-two-budgets-for-approval).
+
 The [usage guide](docs/usage.md) has full commands and example output.
 
 Read the [one-page summary](examples/summary.pdf), the [full report](examples/ontario-restaurant-seasonality.pdf),

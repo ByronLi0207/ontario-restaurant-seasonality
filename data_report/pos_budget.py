@@ -663,7 +663,7 @@ def _write_comparison(output, source_names, month, selected, group, other_months
                 rule = "| --- | ---: | ---: | ---: |"
                 show_days = any(before_days or after_days for _, _, _, before_days, after_days in selected)
                 if show_days:
-                    print("Planned open days are shown as original → adjusted.", file=stream)
+                    print("Matching planned open days appear once. Pairs show original → adjusted.", file=stream)
                     header += " Planned open days |"
                     rule += " ---: |"
                 print("", header, rule, sep="\n", file=stream)
@@ -671,8 +671,9 @@ def _write_comparison(output, source_names, month, selected, group, other_months
                     label = _comparison_markdown(key) if key else "**Group total**"
                     row = f"| {label} | {before:,} | {after:,} | {after - before:,} |"
                     if show_days:
-                        days = ""
-                        if before_days or after_days:
+                        if before_days == after_days:
+                            days = _comparison_markdown(before_days)
+                        else:
                             days = f"{_comparison_markdown(before_days or '—')} → {_comparison_markdown(after_days or '—')}"
                         row += f" {days} |"
                     print(row, file=stream)
