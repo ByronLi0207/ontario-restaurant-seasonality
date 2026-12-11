@@ -33,6 +33,10 @@ _LOCATION_HEADERS = (
 )
 _LOCATION_ANNUAL_HEADERS = ("Store ID", "Annual target (CAD)", "Store budget (CAD)", "Ontario budget (CAD)")
 _COMPARISON_AMOUNTS = ("Original (CAD)", "Adjusted (CAD)", "Change (CAD)")
+_REVISION_HEADERS = (
+    "Store ID", "Budget month", "Status", "Planned open days", "Store budget (CAD)",
+    "Annual target (CAD)", "Difference (CAD)",
+)
 _FORMAT_NAMES = {"full_service": "Full service", "limited_service": "Limited service"}
 
 
@@ -424,13 +428,13 @@ def _read_location_sales(path):
     return year, stores
 
 
-def _read_location_plan(path, stores):
+def _read_location_plan(path, stores, *, revision=False):
     with _csv_input(path) as (records, header_line, header):
         location = _location_column(header, header_line)
         period = _column(header, header_line, "Budget Month")
         days = _column(header, header_line, "Planned Open Days")
-        target = _column(header, header_line, "Annual Target (CAD)")
-        format_column = _column(header, header_line, "Restaurant Format")
+        target = None if revision else _column(header, header_line, "Annual Target (CAD)")
+        format_column = _column(header, header_line, "Restaurant Format", required=not revision)
         year = None
         plans = {}
         for line, row in _sized_rows(records, header):
@@ -446,18 +450,22 @@ def _read_location_plan(path, stores):
             month = planned_date.month
             open_days = _read_days(row[days].strip(), _cell(line, days, header[days]), year, month)
 
-            target_cell = _cell(line, target, header[target])
-            target_value = row[target].strip()
-            if not target_value:
-                raise ValueError(f"{target_cell}: missing target. Enter an annual target in whole CAD dollars.")
-            amount = _read_amount(target_value, target_cell)
-            if amount % 100:
-                raise ValueError(f"{target_cell}: enter an annual target in whole CAD dollars.")
-            dollars = amount // 100
-            format_cell = _cell(line, format_column, header[format_column])
-            series = _header_name(row[format_column].replace("-", " "))
-            if series not in SERIES:
-                raise ValueError(f"{format_cell}: enter full_service or limited_service.")
+            dollars = None
+            if target is not None:
+                target_cell = _cell(line, target, header[target])
+                target_value = row[target].strip()
+                if not target_value:
+                    raise ValueError(f"{target_cell}: missing target. Enter an annual target in whole CAD dollars.")
+                amount = _read_amount(target_value, target_cell)
+                if amount % 100:
+                    raise ValueError(f"{target_cell}: enter an annual target in whole CAD dollars.")
+                dollars = amount // 100
+            series = "full_service"
+            if format_column is not None:
+                format_cell = _cell(line, format_column, header[format_column])
+                series = _header_name(row[format_column].replace("-", " "))
+                if series not in SERIES:
+                    raise ValueError(f"{format_cell}: enter full_service or limited_service.")
             saved_series, saved_target, planned_days = plans.setdefault(key, (series, dollars, {}))
             if month in planned_days:
                 raise ValueError(f"{month_cell}: duplicate month for store {key!r}. Keep one row per store and month.")
@@ -474,7 +482,8 @@ def _read_location_plan(path, stores):
             planned_days = plans[key][2]
             cell = _cell(header_line, period, header[period])
             _require_location_months(planned_days, year, key, cell, "Add one plan row per missing month.")
-            _check_plan(planned_days, sales, days_open, f"{_cell(header_line, days, header[days])}, store {key!r}")
+            if not revision:
+                _check_plan(planned_days, sales, days_open, f"{_cell(header_line, days, header[days])}, store {key!r}")
     return year, plans
 
 
@@ -576,14 +585,175 @@ def _build_location_budget(sales_csv, plan, output, details):
     return 0
 
 
+def _revision_dollars(value, cell):
+    if not value:
+        raise ValueError(f"{cell}: missing amount. Enter a whole CAD dollar amount, or 0.")
+    cents = _read_amount(value, cell)
+    if cents % 100:
+        raise ValueError(f"{cell}: enter an amount in whole CAD dollars.")
+    return cents // 100
+
+
+def _read_annual_targets(path, stores):
+    with _csv_input(path) as (records, header_line, header):
+        location = _location_column(header, header_line)
+        amount = _column(header, header_line, "Annual Target (CAD)")
+        targets = {}
+        for line, row in _sized_rows(records, header):
+            key_cell = _cell(line, location, header[location])
+            key = _location_key(row, location, key_cell)
+            if key not in stores:
+                raise ValueError(f"{key_cell}: unknown store {key!r}. Match a store ID in the opening plan.")
+            if key in targets:
+                raise ValueError(f"{key_cell}: duplicate target for store {key!r}. Keep one row per store.")
+            cell = _cell(line, amount, header[amount])
+            targets[key] = _revision_dollars(row[amount].strip(), cell), cell
+        if stores.keys() - targets.keys():
+            cell = _cell(header_line, location, header[location])
+            missing = ", ".join(repr(key) for key in sorted(stores.keys() - targets.keys()))
+            raise ValueError(f"{cell}: missing annual targets for {missing}. Add one signed-off target per store.")
+    return targets
+
+
+def _read_closed_budgets(path, year, targets):
+    with _csv_input(path) as (records, header_line, header):
+        location = _location_column(header, header_line)
+        period = _column(header, header_line, "Budget Month")
+        amount = _column(header, header_line, "Closed Budget (CAD)")
+        closed = {key: {} for key in targets}
+        for line, row in _sized_rows(records, header):
+            key_cell = _cell(line, location, header[location])
+            key = _location_key(row, location, key_cell)
+            if key not in closed:
+                raise ValueError(f"{key_cell}: unknown store {key!r}. Match a store ID in the opening plan.")
+            month_cell = _cell(line, period, header[period])
+            budget_date = _location_date(row[period], month_cell, monthly=True)
+            if budget_date.year != year:
+                raise ValueError(f"{month_cell}: expected budget year {year:04d}. Match the year in the opening plan.")
+            month = budget_date.month
+            if month in closed[key]:
+                raise ValueError(f"{month_cell}: duplicate closed month for store {key!r}. Keep one row per store and month.")
+            cell = _cell(line, amount, header[amount])
+            closed[key][month] = _revision_dollars(row[amount].strip(), cell)
+            target = targets[key][0]
+            if sum(closed[key].values()) > target:
+                raise ValueError(f"{cell}: closed budgets for store {key!r} exceed its annual target of CAD {target:,}. "
+                                 "Check the closed amounts and the signed-off target.")
+    return closed
+
+
+def _write_budget_revision(output, year, history_year, inputs, monthly, annual, summary):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".budget-revision-", dir=output.parent) as scratch:
+        pending = Path(scratch) / output.name
+        if output.suffix.lower() == ".csv":
+            with pending.open("w", encoding="utf-8-sig", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(_REVISION_HEADERS)
+                writer.writerows((*row, "", "") for row in monthly)
+                writer.writerows((key, f"{year:04d}", "Annual check", "", actual, target, actual - target)
+                                 for key, target, actual in annual)
+        else:
+            with pending.open("w", encoding="utf-8", newline="\n") as stream:
+                pos, plan, closed, targets = (_comparison_markdown(path.name) for path in inputs)
+                print(f"# Budget revision for {year:04d}\n", file=stream)
+                print(f"{summary}\n", file=stream)
+                print("Amounts are in whole Canadian dollars. Difference is store budget minus annual target.", file=stream)
+                print(f"POS history for {history_year:04d} is {pos}. The opening plan is {plan}. "
+                      f"Closed budgets are from {closed}. Signed-off targets are from {targets}.", file=stream)
+                print("Remaining budgets use historical sales per open day and planned open days. "
+                      "A reopening uses a scaled 2022–2025 Ontario rate.", file=stream)
+                print("\n| Store ID | Month | Status | Planned open days | Store budget |\n"
+                      "| --- | --- | --- | ---: | ---: |", file=stream)
+                for key, period, status, days, budget in monthly:
+                    print(f"| {_comparison_markdown(key)} | {period} | {status} | {days} | {budget:,} |", file=stream)
+                print("\n## Annual target check\n", file=stream)
+                print("| Store ID | Annual target | Store budget | Difference |\n"
+                      "| --- | ---: | ---: | ---: |", file=stream)
+                for key, target, actual in annual:
+                    print(f"| {_comparison_markdown(key)} | {target:,} | {actual:,} | {actual - target:,} |", file=stream)
+        overwritten = output.exists() or output.is_symlink()
+        pending.replace(output)
+    return overwritten
+
+
+def _revise_location_budget(sales_csv, plan, closed_csv, targets_csv, output, details):
+    inputs = sales_csv, plan, closed_csv, targets_csv
+    try:
+        if output.resolve() in {path.resolve() for path in inputs}:
+            raise ValueError(f"{output}: output would replace an input file. Choose a different --output path.")
+        if output.is_dir():
+            raise ValueError(f"{output}: output path is a directory. Choose a different --output path.")
+        history_year, stores = _read_location_sales(sales_csv)
+        year, plans = _read_location_plan(plan, stores, revision=True)
+        targets = _read_annual_targets(targets_csv, plans)
+        closed = _read_closed_budgets(closed_csv, year, targets)
+        snapshot = Path(__file__).resolve().parents[1] / "data"
+        benchmarks = analyze(load_snapshot(snapshot).sales)
+        monthly = []
+        annual = []
+        for key in sorted(plans):
+            series, _, planned_days = plans[key]
+            sales, days_open = stores[key]
+            target, target_cell = targets[key]
+            locked = closed[key]
+            remaining = target - sum(locked.values())
+            unlocked_days = {month: 0 if month in locked else planned_days[month] for month in MONTHS}
+            revised = dict.fromkeys(MONTHS, 0)
+            if remaining:
+                if not any(unlocked_days[m] and (sales[m] or not days_open[m]) for m in MONTHS):
+                    raise ValueError(f"{targets_csv}: {target_cell}: store {key!r} has CAD {remaining:,} left "
+                                     f"but no unlocked month with positive projected sales in {plan}. "
+                                     "Check the closed budgets, signed-off target, and planned open days.")
+                shares, _, _ = _daily_budget(benchmarks[series], sales, days_open, unlocked_days)
+                revised = allocate_annual_budget(shares, remaining)
+            revised.update(locked)
+            for month in MONTHS:
+                status = "Locked" if month in locked else "Revised"
+                monthly.append((key, f"{year:04d}-{month:02d}", status, planned_days[month], revised[month]))
+            annual.append((key, target, sum(revised.values())))
+        count_locked = sum(len(months) for months in closed.values())
+        locked_label = "budget" if count_locked == 1 else "budgets"
+        count_stores = len(annual)
+        check = "The store matches its annual target of" if count_stores == 1 else (
+            f"All {count_stores} stores match annual targets totaling"
+        )
+        summary = f"Kept {count_locked} closed store-month {locked_label}. {check} CAD {sum(row[1] for row in annual):,}."
+        overwritten = _write_budget_revision(output, year, history_year, inputs, monthly, annual, summary)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+    print(summary)
+    print(f"Open {output}.", flush=True)
+    if overwritten:
+        print(f"Overwrote {output}. Use --output to keep separate revisions.", file=sys.stderr)
+    if details:
+        print("Closed budgets stay fixed. Each unlocked month's historical sales per open day is weighted by "
+              "its planned open days. Reopenings use scaled Ontario rates. After rounding down, remaining dollars "
+              "go to the largest fractional amounts, with ties going to earlier months.", file=sys.stderr)
+    return 0
+
+
 def _read_comparison_budget(path, year, original_stores=None, *, days_month=None):
     with _csv_input(path) as (records, header_line, header):
         location = _location_column(header, header_line)
         period = _column(header, header_line, "Budget month")
-        amounts = [_column(header, header_line, field) for field in ("Store budget (CAD)", "Ontario budget (CAD)")]
+        store_amount = _column(header, header_line, "Store budget (CAD)")
+        ontario_amount = _column(header, header_line, "Ontario budget (CAD)", required=False)
+        monthly_amounts = [store_amount]
+        annual_amount = None
+        if ontario_amount is not None:
+            monthly_amounts.append(ontario_amount)
+        else:
+            annual_amount = _column(header, header_line, "Annual target (CAD)", required=False)
+            if annual_amount is None:
+                _column(header, header_line, "Ontario budget (CAD)")
+            status = _column(header, header_line, "Status")
         days_column = _column(header, header_line, "Planned open days", required=False) if days_month else None
         budgets = {}
         targets = {}
+        annual_checks = {}
         days = {}
         for line, row in _sized_rows(records, header):
             key_cell = _cell(line, location, header[location])
@@ -591,6 +761,17 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
             if original_stores is not None and key not in original_stores:
                 raise ValueError(f"{key_cell}: store {key!r} is absent from the original budget. Use the same stores.")
             month_cell = _cell(line, period, header[period])
+            if annual_amount is not None and row[status].strip().casefold() == "annual check":
+                if row[period].strip() != f"{year:04d}":
+                    raise ValueError(f"{month_cell}: use {year:04d} for the annual check. Match the year in --budget-month.")
+                if key in annual_checks:
+                    raise ValueError(f"{key_cell}: duplicate annual check for store {key!r}. Keep one check per store.")
+                actual_cell = _cell(line, store_amount, header[store_amount])
+                target_cell = _cell(line, annual_amount, header[annual_amount])
+                actual = _revision_dollars(row[store_amount].strip(), actual_cell)
+                annual_checks[key] = actual, actual_cell, target_cell
+                targets[key] = _revision_dollars(row[annual_amount].strip(), target_cell)
+                continue
             budget_date = _location_date(row[period], month_cell, monthly=True)
             if budget_date.year != year:
                 raise ValueError(f"{month_cell}: expected budget year {year:04d}. Match the year in --budget-month.")
@@ -598,7 +779,7 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
             if budget_date.month in by_month:
                 raise ValueError(f"{month_cell}: duplicate month for store {key!r}. Keep one row per store and month.")
             dollars = []
-            for column in amounts:
+            for column in monthly_amounts:
                 cell = _cell(line, column, header[column])
                 value = row[column].strip()
                 if not value:
@@ -608,7 +789,8 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
                     raise ValueError(f"{cell}: enter a budget in whole CAD dollars.")
                 dollars.append(cents // 100)
             by_month[budget_date.month] = dollars[0]
-            targets[key] = targets.get(key, 0) + dollars[1]
+            if ontario_amount is not None:
+                targets[key] = targets.get(key, 0) + dollars[1]
             if days_column is not None and budget_date.month == days_month:
                 days[key] = row[days_column].strip()
 
@@ -619,16 +801,29 @@ def _read_comparison_budget(path, year, original_stores=None, *, days_month=None
         if original_stores is not None and original_stores.keys() - budgets.keys():
             missing = ", ".join(repr(key) for key in sorted(original_stores.keys() - budgets.keys()))
             raise ValueError(f"{id_header}: missing stores {missing}. Use the same stores in both budgets.")
+        if annual_checks.keys() - budgets.keys():
+            key = min(annual_checks.keys() - budgets.keys())
+            raise ValueError(f"{period_header}: no monthly rows for store {key!r}. Use all 12 months for each store.")
         for key, by_month in budgets.items():
             _require_location_months(by_month, year, key, period_header, "Use all 12 months for each store.")
             total = sum(by_month.values())
+            if annual_amount is not None:
+                if key not in annual_checks:
+                    raise ValueError(f"{id_header}: missing annual check for store {key!r}. Rebuild the revised budget.")
+                actual, actual_cell, target_cell = annual_checks[key]
+                if total != actual or total != targets[key]:
+                    cell = actual_cell if total != actual else target_cell
+                    raise ValueError(f"{cell}: store {key!r} totals CAD {total:,} in its monthly rows. "
+                                     f"The annual check shows CAD {actual:,} against a target of CAD {targets[key]:,}. "
+                                     "Rebuild the revised budget from its signed-off targets.")
+                continue
             if total != targets[key]:
-                cell = _cell(header_line, amounts[0], header[amounts[0]])
+                cell = _cell(header_line, store_amount, header[store_amount])
                 raise ValueError(
                     f"{cell}: store {key!r} totals CAD {total:,} but its Ontario budget totals CAD {targets[key]:,}. "
                     "Rebuild the monthly budget from its opening plan."
                 )
-    return budgets, targets, days
+    return budgets, targets, days, annual_amount is not None
 
 
 def _comparison_markdown(value):
@@ -644,7 +839,7 @@ def _comparison_source_names(original, adjusted):
     return original.name, adjusted.name
 
 
-def _write_comparison(output, source_names, month, selected, group, other_months, annual):
+def _write_comparison(output, source_names, month, selected, group, other_months, annual, revised):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".budget-comparison-", dir=output.parent) as scratch:
         pending = Path(scratch) / output.name
@@ -685,7 +880,8 @@ def _write_comparison(output, source_names, month, selected, group, other_months
                 else:
                     print("The group budget stays the same in the other months.", file=stream)
                 print(f"\n## {month[:4]} annual target check\n", file=stream)
-                print("Each annual store total matches the target from its Ontario budget.\n", file=stream)
+                target_source = "recorded in its budget file" if revised else "from its Ontario budget"
+                print(f"Each annual store total matches the target {target_source}.\n", file=stream)
                 print("| Store ID | Original | Adjusted | Change | Annual check |\n"
                       "| --- | ---: | ---: | ---: | --- |", file=stream)
                 for key, before, after, check in annual:
@@ -705,8 +901,13 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
         year, month = selected_date.year, selected_date.month
         month_label = f"{year:04d}-{month:02d}"
         days_month = month if output.suffix.lower() == ".md" else None
-        before, original_targets, original_days = _read_comparison_budget(original, year, days_month=days_month)
-        after, adjusted_targets, adjusted_days = _read_comparison_budget(adjusted, year, before, days_month=days_month)
+        before, original_targets, original_days, original_revised = _read_comparison_budget(
+            original, year, days_month=days_month,
+        )
+        after, adjusted_targets, adjusted_days, adjusted_revised = _read_comparison_budget(
+            adjusted, year, before, days_month=days_month,
+        )
+        revised = original_revised or adjusted_revised
         group_months = {m: (sum(store[m] for store in before.values()), sum(store[m] for store in after.values()))
                         for m in MONTHS}
         selected = [(key, before[key][month], after[key][month], original_days.get(key, ""), adjusted_days.get(key, ""))
@@ -720,7 +921,7 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
         annual_before, annual_after = sum(original_targets.values()), sum(adjusted_targets.values())
         annual.append(("", annual_before, annual_after, "Store targets changed" if changed_targets else "Target unchanged"))
         source_names = _comparison_source_names(original, adjusted)
-        overwritten = _write_comparison(output, source_names, month_label, selected, group, other_months, annual)
+        overwritten = _write_comparison(output, source_names, month_label, selected, group, other_months, annual, revised)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
@@ -746,8 +947,9 @@ def _compare_location_budgets(original, adjusted, selected_date, output, details
     if overwritten:
         print(f"Overwrote {output}. Use --output to keep separate comparisons.", file=sys.stderr)
     if details:
+        target_source = "the target recorded in the budget file" if revised else "the sum of its monthly Ontario budgets"
         print("Change is adjusted minus original. For each store and plan, the annual check compares "
-              "the sum of its monthly store budgets with the sum of its monthly Ontario budgets.", file=sys.stderr)
+              f"the sum of its monthly store budgets with {target_source}.", file=sys.stderr)
     return 0
 
 
@@ -772,17 +974,24 @@ def main(argv=None):
         parser.add_argument("--location-plan", action="append", type=Path, metavar="FILE",
                             help="CSV with monthly opening plans, targets and formats for daily POS sales."),
     ]
+    revision_options = [
+        parser.add_argument("--closed-months", action="append", type=Path, metavar="FILE",
+                            help="CSV with locked budgets by store and month. Requires --annual-targets and --location-plan."),
+        parser.add_argument("--annual-targets", action="append", type=Path, metavar="FILE",
+                            help="CSV with one signed-off annual target per store for --closed-months."),
+    ]
     comparison_options = [
         parser.add_argument("--compare-with", action="append", type=Path, metavar="FILE",
-                            help="Adjusted monthly location budget CSV to compare with the original."),
+                            help="Adjusted location budget CSV or monthly revision CSV to compare with the original."),
         parser.add_argument("--budget-month", action="append", metavar="YYYY-MM", help="Month to compare."),
     ]
     output_option = parser.add_argument("--output", action="append", type=Path, metavar="FILE",
-                                        help="Monthly CSV path for --location-plan or CSV or Markdown path for "
-                                             "--compare-with. The location plan annual check adds -annual to its path.")
+                                        help="Monthly CSV path for --location-plan. Use CSV or Markdown with "
+                                             "--closed-months or --compare-with. A regular location plan "
+                                             "writes its annual check to a separate file ending in -annual.csv.")
     parser.add_argument("--details", action="store_true", help="Explain the budget basis on standard error.")
     args = parser.parse_args(argv)
-    for option in monthly_options + location_options + comparison_options + [output_option]:
+    for option in monthly_options + location_options + revision_options + comparison_options + [output_option]:
         values = getattr(args, option.dest)
         if values is None:
             continue
@@ -796,7 +1005,7 @@ def main(argv=None):
                 )
         setattr(args, option.dest, values[-1])
     if args.compare_with is not None:
-        for option in monthly_options + location_options:
+        for option in monthly_options + location_options + revision_options:
             if getattr(args, option.dest) is not None:
                 parser.error(f"Remove {option.option_strings[0]} with --compare-with. Use two monthly location budgets.")
         if args.budget_month is None:
@@ -811,10 +1020,20 @@ def main(argv=None):
         return _compare_location_budgets(args.sales_csv, args.compare_with, selected_date, output, args.details)
     if args.budget_month is not None:
         parser.error("--budget-month requires --compare-with.")
+    if args.closed_months is not None or args.annual_targets is not None:
+        if args.location_plan is None or args.closed_months is None or args.annual_targets is None:
+            parser.error("Use --location-plan, --closed-months, and --annual-targets together to revise a budget.")
     if args.location_plan is not None:
         for option in monthly_options:
             if getattr(args, option.dest) is not None:
                 parser.error(f"{option.option_strings[0]} is for monthly POS sales. Remove it with --location-plan.")
+        if args.closed_months is not None:
+            output = args.output or Path("output/location-budget-revision.csv")
+            if output.suffix.lower() not in (".csv", ".md"):
+                parser.error(f"{output}: use a .csv or .md file with --output for a budget revision.")
+            return _revise_location_budget(
+                args.sales_csv, args.location_plan, args.closed_months, args.annual_targets, output, args.details,
+            )
         output = args.output or Path("output/location-budget.csv")
         if output.suffix.lower() != ".csv":
             parser.error(f"{output}: use a .csv file with --output.")

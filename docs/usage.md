@@ -153,6 +153,52 @@ The comparison checks that each store's annual budget matches its annual Ontario
 
 Add `--output output/approval.md` to write a Markdown approval report. It shows the input file names and the review month above the tables. The report includes the group total, group changes in other months, and the annual target check. The store table shows matching planned open days as one count, such as `25` for `NL-042`. A change appears from original to adjusted, such as `24 → 16` for `NL-017`.
 
+## Revise a budget after month close
+
+Keep the budget amounts carried forward from month close and split each store's remaining target over its unlocked months. Here the two stores have closed January, and `NL-017` now plans to open for 16 days in February instead of 24. All four input files in this example are synthetic.
+
+- Use the same [daily POS export](../examples/multi-location-pos.csv) and [opening plan](../examples/multi-location-plan.csv) as above. For a revision, the plan needs `Store ID` or `Location`, `Budget Month`, and `Planned Open Days`. You can include `Restaurant Format` for the Ontario rate used when a store reopens. The default format is `full_service`.
+- Put each locked amount in the [closed budgets CSV](../examples/closed-months.csv) with `Store ID`, `Budget Month`, and `Closed Budget (CAD)`. List every month to carry forward, including zero amounts. An omitted store-month can be recalculated.
+- Put one signed-off amount per store in the [annual targets CSV](../examples/annual-targets.csv) with `Store ID` and `Annual Target (CAD)`. The targets come from this file even if the plan also contains a target column. Enter both closed budgets and targets in whole Canadian dollars.
+
+The inputs accept the same header spacing, date formats, and quoted thousands separators as the multi-store command. The remaining budget uses each unlocked month's historical sales per open day times its planned open days. Leftover whole dollars go to months with the largest fractional amounts, with earlier months first in a tie.
+
+```sh
+python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-plan examples/multi-location-plan.csv --closed-months examples/closed-months.csv --annual-targets examples/annual-targets.csv
+```
+
+```text
+Kept 2 closed store-month budgets. All 2 stores match annual targets totaling CAD 1,875,000.
+Open output/location-budget-revision.csv.
+```
+
+The CSV starts with the monthly amounts. Import `Store ID` as Text to keep any leading zeroes.
+
+```csv
+Store ID,Budget month,Status,Planned open days,Store budget (CAD),Annual target (CAD),Difference (CAD)
+NL-017,2027-01,Locked,27,85047,,
+NL-017,2027-02,Revised,16,45250,,
+```
+
+The annual check rows follow the monthly rows. `Store budget (CAD)` is the sum of the store's monthly budgets on these rows, and `Difference (CAD)` is that sum minus the signed-off target.
+
+```csv
+NL-017,2027,Annual check,,1050000,1050000,0
+NL-042,2027,Annual check,,825000,825000,0
+```
+
+Add `--output output/revision.md` to the revision command for a Markdown handoff with the inputs and units above the monthly and annual tables. To review changes against the approved budget, use the revised CSV with the existing comparison command.
+
+```sh
+python3 -m data_report.pos_budget examples/location-budget-original.csv --compare-with output/location-budget-revision.csv --budget-month 2027-02 --output output/revision-approval.md
+```
+
+```text
+The 2027-02 group budget falls by CAD 21,070, from CAD 116,683 to CAD 95,613.
+Open output/revision-approval.md.
+Annual targets stay the same and total CAD 1,875,000.
+```
+
 ## Read or rebuild the report
 
 ![Ontario's monthly sales indices are lowest in February for both restaurant formats. Full service peaks in December and limited service peaks in August.](../examples/seasonal-profile.png)
