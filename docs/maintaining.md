@@ -31,24 +31,7 @@ retrieval date in `data/snapshot.json`. The following check uses those exact
 bytes to verify the SHA-256 and repeat the extraction without a network call.
 
 ```sh
-uv run --locked python - <<'PY'
-from datetime import date
-from hashlib import sha256
-from pathlib import Path
-import json
-
-from data_report.data import SNAPSHOT_NAME, dataset_from_archive
-
-metadata = json.loads(Path("data/snapshot.json").read_text(encoding="utf-8"))
-archive = Path("data/archive") / f"21100019-eng-{metadata['retrieved_on']}.zip"
-payload = archive.read_bytes()
-if sha256(payload).hexdigest() != metadata["source_zip_sha256"]:
-    raise SystemExit("The ZIP differs from the recorded release archive.")
-result = dataset_from_archive(payload, date.fromisoformat(metadata["retrieved_on"]))
-assert result.provenance == metadata
-assert result.normalized_csv == Path("data", SNAPSHOT_NAME).read_bytes()
-print("Verified the release ZIP and the normalized snapshot.")
-PY
+uv run --locked pytest -q tests/test_data.py::test_dated_source_zip_reproduces_the_bundled_release
 ```
 
 ## Refresh the release data

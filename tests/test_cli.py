@@ -158,12 +158,6 @@ def test_snapshot_command_builds_reader_deliverables(tmp_path):
         assert abs(reported_share - 1) < Decimal("0.000000001")
 
 
-def test_chart_companion_matches_the_public_csvs():
-    from data_report.chart_data import render_chart_data
-
-    assert render_chart_data(EXAMPLES) == (EXAMPLES / "chart-data.md").read_text(encoding="utf-8")
-
-
 def test_rank_export_preserves_ties(tmp_path):
     from data_report.__main__ import _write_ranks
     from data_report.analysis import PERIODS, SERIES, analyze

@@ -20,21 +20,7 @@ def test_online_chart_data_links_open_markdown():
         assert [(guide.parent / link).resolve() for link in links] == [chart_data], guide.name
 
 
-def test_trading_days_examples_run_without_report_dependencies():
-    guide = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
-    line = next(line for line in guide.splitlines()
-                if line.startswith("python3 -m data_report.pos_budget examples/pos-trading-days.csv"))
-    command = shlex.split(line)
-    assert command[:3] == ["python3", "-m", "data_report.pos_budget"]
-
-    result = subprocess.run([sys.executable, "-S", *command[1:]], cwd=ROOT,
-                            capture_output=True, text=True, check=True)
-    rows = list(csv.DictReader(result.stdout.splitlines()))
-    assert len(rows) == 12
-    assert rows[1]["status"] == "historical_closed|ontario_fallback"
-
-
-def test_separate_schedule_example_matches_the_inline_plan():
+def test_trading_day_schedules_match_without_report_dependencies():
     guide = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
     lines = guide.splitlines()
     inline = next(line for line in lines
@@ -44,12 +30,18 @@ def test_separate_schedule_example_matches_the_inline_plan():
                     if line.startswith("python3 -m data_report.pos_budget"))
     assert "--planned-days examples/pos-planned-days.csv" in separate
 
-    results = [subprocess.run([sys.executable, "-S", *shlex.split(line)[1:]], cwd=ROOT,
-                              capture_output=True, text=True, check=True)
-               for line in (inline, separate)]
-    assert results[0].stdout == results[1].stdout
-    assert results[0].stderr == results[1].stderr
-    assert len(results[1].stdout.splitlines()) == 13
+    results = []
+    for line in (inline, separate):
+        command = shlex.split(line)
+        assert command[:3] == ["python3", "-m", "data_report.pos_budget"]
+        results.append(subprocess.run([sys.executable, "-S", *command[1:]], cwd=ROOT,
+                                      capture_output=True, text=True, check=True))
+    inline_result, separate_result = results
+    assert inline_result.stdout == separate_result.stdout
+    assert inline_result.stderr == separate_result.stderr
+    rows = list(csv.DictReader(inline_result.stdout.splitlines()))
+    assert len(rows) == 12
+    assert rows[1]["status"] == "historical_closed|ontario_fallback"
 
 
 def test_austin_case_runs_from_a_separate_directory(tmp_path):

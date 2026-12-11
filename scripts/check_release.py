@@ -23,11 +23,8 @@ from scripts.package_report import BUNDLE_NAME as BUNDLE, EXAMPLE_FILE_NAMES
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 SNAPSHOT = EXAMPLES.parent / "data" / SNAPSHOT_NAME
 NORMALIZED_NAME = "normalized-sales.csv"
-RELEASE_FILES = (
-    "annual-budget.csv", "chart-data.html", "chart-data.md", "monthly-sales.csv",
-    "ontario-restaurant-seasonality.pdf", "provenance.json", "report.md",
-    "seasonal-profile.csv", "seasonal-ranks.csv", "summary.pdf",
-)
+# The chart is checked against the copy in the bundle because PNG bytes can vary by platform.
+RELEASE_FILES = tuple(sorted(set(EXAMPLE_FILE_NAMES) - {"seasonal-profile.png"}))
 READ_ERRORS = (
     OSError, ValueError, PyPdfError, csv.Error, BadZipFile,
     ZipDataError, RuntimeError, KeyError, EOFError,

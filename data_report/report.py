@@ -21,8 +21,10 @@ from .analysis import MONTHS, SERIES, YEARS, SeriesAnalysis, leave_one_year_out,
 from .report_facts import (
     ATTRIBUTION,
     EXAMPLE_MONTHLY_BASELINE_CAD,
+    LABELS,
     OBSERVED_RANGE_CAVEAT,
     WITHIN_YEAR_CAVEAT,
+    format_decimal as _decimal,
     monthly_index_lead,
     nominal_sales_leaders,
     profile_extrema,
@@ -47,7 +49,6 @@ MONTH_NAMES = (
     "July", "August", "September", "October", "November", "December",
 )
 MONTH_ABBR = tuple(name[:3] for name in MONTH_NAMES)
-LABELS = {"full_service": "Full-service", "limited_service": "Limited-service"}
 SERIES_COLOURS = {"full_service": INK, "limited_service": GREY}
 LINE_STYLES = {"full_service": "-", "limited_service": "--"}
 Results = Mapping[str, SeriesAnalysis]
@@ -134,10 +135,6 @@ class Page:
 
 def _profile_points(profile, field):
     return [float(getattr(profile[month], field)) for month in MONTHS]
-
-
-def _decimal(value, places=1):
-    return f"{float(round(value, places)):.{places}f}"
 
 
 def _plot_frame(axis):

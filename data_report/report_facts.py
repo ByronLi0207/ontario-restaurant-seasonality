@@ -15,11 +15,16 @@ ATTRIBUTION = (
     "This does not constitute an endorsement by Statistics Canada of this product."
 )
 EXAMPLE_MONTHLY_BASELINE_CAD = 80_000
+LABELS = {"full_service": "Full-service", "limited_service": "Limited-service"}
 OBSERVED_RANGE_CAVEAT = (
     "The observed range describes the four study years. "
     "It gives no calibrated coverage for future sales."
 )
 WITHIN_YEAR_CAVEAT = "Annual scaling retains within-year shifts such as the January 2022 drop."
+
+
+def format_decimal(value, places=1):
+    return f"{float(round(value, places)):.{places}f}"
 
 
 def profile_extrema(profile: Mapping[int, MonthSummary]) -> MonthExtrema:

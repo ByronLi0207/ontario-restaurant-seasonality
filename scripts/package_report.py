@@ -20,8 +20,10 @@ from data_report.publication import generation_from_latest, stage_generation
 from data_report.report_facts import (
     ATTRIBUTION,
     EXAMPLE_MONTHLY_BASELINE_CAD,
+    LABELS,
     OBSERVED_RANGE_CAVEAT,
     WITHIN_YEAR_CAVEAT,
+    format_decimal as _decimal,
     monthly_index_lead,
     nominal_sales_leaders,
     profile_extrema,
@@ -29,7 +31,6 @@ from data_report.report_facts import (
 )
 
 
-LABELS = {"full_service": "Full-service", "limited_service": "Limited-service"}
 COPY_FILES = (
     "pdf/ontario-restaurant-seasonality.pdf", "pdf/summary.pdf", "pdf/chart-data.html",
     "seasonal-profile.png", "monthly-sales.csv", "seasonal-profile.csv", "seasonal-ranks.csv",
@@ -52,10 +53,6 @@ def markdown_table(headers, rows):
         "| " + " | ".join("---" for _ in headers) + " |",
         *("| " + " | ".join(map(str, row)) + " |" for row in rows),
     ])
-
-
-def _decimal(value, places=1):
-    return f"{float(round(value, places)):.{places}f}"
 
 
 def format_months(months):

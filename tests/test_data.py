@@ -58,6 +58,18 @@ def archive_csv(content, entry="21100019.csv"):
     return payload.getvalue()
 
 
+def test_dated_source_zip_reproduces_the_bundled_release():
+    directory = Path(__file__).resolve().parents[1] / "data"
+    metadata = json.loads((directory / "snapshot.json").read_text(encoding="utf-8"))
+    retrieved_on = date.fromisoformat(metadata["retrieved_on"])
+    payload = (directory / "archive" / f"21100019-eng-{retrieved_on}.zip").read_bytes()
+
+    assert sha256(payload).hexdigest() == metadata["source_zip_sha256"]
+    result = data.dataset_from_archive(payload, retrieved_on)
+    assert result.provenance == metadata
+    assert result.normalized_csv == (directory / data.SNAPSHOT_NAME).read_bytes()
+
+
 def test_download_uses_documented_endpoint_and_identifies_client(monkeypatch):
     def open_archive(request, timeout):
         assert request.full_url == data.SOURCE_URL
