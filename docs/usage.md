@@ -305,12 +305,33 @@ NL-017,2027-02,16,44993,-171,"Weekday rates for 3 of 16 open days, month average
 ```
 
 Use `Store ID`, `Date`, and `Open/Closed` in the dated file. Use `Open` and `Closed` or `1` and `0`. Give every date of each store-month you want to change. The other months use the existing monthly plan.
+You can use the ledger layout `Location ID,Date,Status` for a dated plan. The command reads `Status` when neither `Open/Closed` nor `Trading Day` is present.
 
 The POS history can use the same daily headers as the month-close command. If any row has zero net sales, add a `Trading Day` or `Open/Closed` column and mark each row as `Open` or `Closed` (`1` or `0`). Include a zero-sales row marked closed for any fully closed history month. If every row has positive sales, the opening status column is optional and each row counts as one open day by default.
 
 Each planned open date uses the store's historical average for the same calendar month and weekday. If that weekday has no history, the tool uses the store's average across all open days in that month. A reopening uses the scaled Ontario rate when the historical month had no open days. The tool splits the annual target across all months using those weights. The change column compares with the same monthly plan before adding the dated calendar. The calendar basis names closed dates by day of the budget month. The command warns if an unlocked month with planned open days receives a CAD 0 budget.
 
 Use `--closed-months` and `--annual-targets` together to keep frozen budgets and redistribute the remaining target. The tool applies dates only to unlocked months. It marks frozen rows `Locked budget`. Pass the calendar CSV as `--revised-budget` for a [month-close handoff](#build-a-month-close-handoff). Use `--output output/calendar-review.md` to save one Markdown report.
+
+### Compare this week's calendar with last week's
+
+Keep both dated budget CSVs and pass them to `--compare-with` in order, oldest first. The annual check recovers each monthly plan amount by subtracting `Change from monthly plan (CAD)` from `Store budget (CAD)`, checks that both plans balance for each store, and compares the targets in the two files.
+
+After running the example above, make a sample ledger export that reopens February 7 and compare the two budgets.
+
+```sh
+sed -e '1s|Open/Closed|Status|' -e 's/2027-02-07,Closed/2027-02-07,Open/' examples/renovation-calendar.csv > output/renovation-updated.csv
+python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-plan examples/multi-location-plan.csv --location-calendar output/renovation-updated.csv --output output/renovation-updated-budget.csv
+python3 -m data_report.pos_budget output/location-budget-calendar.csv --compare-with output/renovation-updated-budget.csv --budget-month 2027-02 --output output/renovation-approval.md
+```
+
+```text
+Dated plans changed 12 store-month budgets. All 2 stores match annual targets totaling CAD 1,875,000.
+Open output/renovation-updated-budget.csv.
+The 2027-02 group budget rises by CAD 2,752, from CAD 95,356 to CAD 98,108.
+Open output/renovation-approval.md.
+Annual targets stay the same and total CAD 1,875,000.
+```
 
 ## Read or rebuild the report
 

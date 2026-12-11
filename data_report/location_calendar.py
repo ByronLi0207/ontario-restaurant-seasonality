@@ -26,7 +26,7 @@ def _read_opening_calendar(path, year, stores):
     with _csv_input(path) as (records, header_line, header):
         location = _column_from(header, header_line, "Store ID", "Location", "Location ID")
         day = _column_from(header, header_line, "Date", "Business Date")
-        status = _column_from(header, header_line, "Open/Closed", "Trading Day")
+        status = _column_from(header, header_line, "Open/Closed", "Trading Day", "Status")
         calendar = {key: {} for key in stores}
         for line, row in _sized_rows(records, header):
             id_cell = _cell(line, location, header[location])

@@ -95,6 +95,63 @@ def test_dated_openings_match_hand_calculated_budgets(tmp_path, inputs, open_day
     assert sum(int(row[4]) for row in rows) == 0
 
 
+def test_dated_openings_accept_ledger_status_as_a_fallback(tmp_path, inputs):
+    calendar = tmp_path / "dates.csv"
+    rows = _calendar_rows({5, 6})
+    rows[0][2] = "Status"
+    _write_csv(calendar, rows)
+    result = _run(tmp_path, *inputs, "--output", "ledger-budget.csv")
+
+    assert result.returncode == 0, result.stderr
+    expected = (tmp_path / "ledger-budget.csv").read_bytes()
+    assert _read_csv(tmp_path / "ledger-budget.csv")[2][:5] == ["0017", "2027-02", "2", "6667", "667"]
+
+    rows[0].append("Open/Closed")
+    for row in rows[2:]:
+        state = row[2]
+        row[2] = "0" if state.strip() == "Open" else "Open"
+        row.append(state)
+    _write_csv(calendar, rows)
+    result = _run(tmp_path, *inputs, "--output", "canonical-budget.csv")
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "canonical-budget.csv").read_bytes() == expected
+
+
+def test_comparison_accepts_dated_calendar_budgets(tmp_path, inputs):
+    calendar = tmp_path / "dates.csv"
+    for filename, open_days in (("last-week.csv", {5, 6}), ("this-week.csv", {6, 7})):
+        _write_csv(calendar, _calendar_rows(open_days))
+        result = _run(tmp_path, *inputs, "--output", filename)
+        assert result.returncode == 0, result.stderr
+
+    arguments = ("last-week.csv", "--compare-with", "this-week.csv", "--budget-month", "2027-02",
+                 "--output", "approval.md", "--details")
+    result = _run(tmp_path, *arguments)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "The 2027-02 group budget falls by CAD 1,667, from CAD 6,667 to CAD 5,000.",
+        "Open approval.md.",
+        "Annual targets stay the same and total CAD 10,000.",
+    ]
+    assert "monthly plan total recovered from the recorded changes" in result.stderr
+    report = tmp_path / "approval.md"
+    expected = report.read_text(encoding="utf-8")
+    assert "| 0017 | 6,667 | 5,000 | -1,667 | 2 |" in expected
+    assert "| 0017 | 10,000 | 10,000 | 0 | Target unchanged |" in expected
+
+    updated = tmp_path / "this-week.csv"
+    rows = _read_csv(updated)
+    rows[2][4] = "-999"
+    _write_csv(updated, rows)
+    result = _run(tmp_path, *arguments)
+
+    assert result.returncode == 1
+    assert "its monthly plan totals CAD 9,999" in result.stderr
+    assert report.read_text(encoding="utf-8") == expected
+
+
 @pytest.mark.parametrize("stdio_encoding", ["utf-8", "cp1252"])
 def test_dated_openings_keep_locked_budgets_and_write_one_markdown_file(tmp_path, inputs, stdio_encoding):
     plan = tmp_path / "plan.csv"
