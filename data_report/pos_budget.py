@@ -958,9 +958,9 @@ def main(argv=None):
     parser.add_argument("sales_csv", type=Path, help="POS sales CSV or original location budget with --compare-with.")
     monthly_options = [
         parser.add_argument("--series", action="append", choices=SERIES,
-                            help="Ontario restaurant format."),
+                            help="Ontario restaurant format. Required for monthly POS sales."),
         parser.add_argument("--annual-budget-cad", action="append", type=int,
-                            help="Target in whole CAD dollars."),
+                            help="Target in whole CAD dollars. Required for monthly POS sales."),
         parser.add_argument("--month-column", action="append", help="POS header for YYYY-MM or ISO month-end dates."),
         parser.add_argument("--sales-column", action="append", help="POS header for net sales before tax in CAD."),
         parser.add_argument("--days-open-column", action="append",

@@ -79,16 +79,18 @@ def leave_one_year_out(index: Mapping[tuple[int, int], Fraction]) -> dict[int, M
     return rankings
 
 
+def sales_shares_for_year(result: SeriesAnalysis, year: int) -> dict[int, Fraction]:
+    """Return each month's exact share of the selected year's sales."""
+    total = result.annual_totals[year]
+    return {month: Fraction(result.sales[year, month], total) for month in MONTHS}
+
+
 def _share_holdout(result: SeriesAnalysis, preceding: Sequence[int], year: int) -> ShareHoldout:
     medians = _month_medians(result.monthly_index, preceding)
     median_total = sum(medians.values())
-    previous = preceding[-1]
     days = [monthrange(year, month)[1] for month in MONTHS]
     days_in_year = sum(days)
-    observed = [
-        Fraction(result.sales[year, month], result.annual_totals[year])
-        for month in MONTHS
-    ]
+    observed = sales_shares_for_year(result, year).values()
 
     def error(shares):
         return 100 * mean(abs(estimate - actual) for estimate, actual in zip(shares, observed))
@@ -97,10 +99,7 @@ def _share_holdout(result: SeriesAnalysis, preceding: Sequence[int], year: int) 
     return ShareHoldout(
         seasonal_mae_pp=error(medians[month] / median_total for month in MONTHS),
         equal_month_mae_pp=error(equal_share for month in MONTHS),
-        prior_year_mae_pp=error(
-            Fraction(result.sales[previous, month], result.annual_totals[previous])
-            for month in MONTHS
-        ),
+        prior_year_mae_pp=error(sales_shares_for_year(result, preceding[-1]).values()),
         calendar_day_mae_pp=error(Fraction(count, days_in_year) for count in days),
     )
 

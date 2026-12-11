@@ -10,7 +10,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 
-from .analysis import MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema
+from .analysis import (
+    MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema, sales_shares_for_year,
+)
 from .budget import DEFAULT_ANNUAL_BUDGET_CAD, allocate_annual_budget, annual_budget_shares
 from .chart_data import render_chart_html
 from .data import load_live, load_live_with_archive, load_snapshot
@@ -81,30 +83,41 @@ def _write_profile(path, results, shares_by_series):
                                  _share_text(shares_by_series[series][month])))
 
 
-def _write_annual_budget(path, results, shares_by_series, annual_budget_cad):
+def _write_annual_budget(path, results, shares_by_series, annual_budget_cad, *, source_year=None):
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(("month", "series", "monthly_median_index", "annual_budget_share",
+        basis_column = "monthly_median_index" if source_year is None else "source_year"
+        writer.writerow(("month", "series", basis_column, "annual_budget_share",
                          "annual_budget_cad", "allocated_cad"))
         for series, result in results.items():
             shares = shares_by_series[series]
             allocation = allocate_annual_budget(shares, annual_budget_cad)
             for month in MONTHS:
-                writer.writerow((f"{month:02d}", series,
-                                 _index_text(result.monthly_profile[month].median),
-                                 _share_text(shares[month]), annual_budget_cad, allocation[month]))
+                basis = source_year
+                if basis is None:
+                    basis = _index_text(result.monthly_profile[month].median)
+                writer.writerow((f"{month:02d}", series, basis, _share_text(shares[month]),
+                                 annual_budget_cad, allocation[month]))
 
 
-def _build_budget(output_dir, series, annual_budget_cad, *, details=False):
+def _build_budget(output_dir, series, annual_budget_cad, *, details=False, prior_year=False):
     dataset = load_snapshot(SNAPSHOT_DIRECTORY)
     result = analyze(dataset.sales)[series]
-    shares = annual_budget_shares(result.monthly_profile)
+    if prior_year:
+        source_year = YEARS[-1]
+        shares = sales_shares_for_year(result, source_year)
+        budget_name = f"annual-budget-{series}-prior-year.csv"
+    else:
+        source_year = None
+        shares = annual_budget_shares(result.monthly_profile)
+        budget_name = f"annual-budget-{series}.csv"
     output_dir.mkdir(parents=True, exist_ok=True)
-    budget_path = output_dir / f"annual-budget-{series}.csv"
+    budget_path = output_dir / budget_name
     overwritten = False
     with TemporaryDirectory(prefix=".budget-", dir=output_dir) as scratch:
         pending = Path(scratch) / budget_path.name
-        _write_annual_budget(pending, {series: result}, {series: shares}, annual_budget_cad)
+        _write_annual_budget(pending, {series: result}, {series: shares}, annual_budget_cad,
+                             source_year=source_year)
         try:
             # Publish a complete file only if the destination is still unused.
             os.link(pending, budget_path)
@@ -116,10 +129,12 @@ def _build_budget(output_dir, series, annual_budget_cad, *, details=False):
         print(f"Overwrote {budget_path}. Use --output-dir to keep separate budgets.",
               file=sys.stderr)
     print(f"Split CAD {annual_budget_cad:,} across 12 months for {FORMAT_NAMES[series]}.")
+    if source_year is not None:
+        print(f"Used {source_year} Ontario sales shares.")
     print(f"Open {budget_path}.")
     if details:
-        print(f"Statistics Canada data for {YEARS[0]} to {YEARS[-1]}, "
-              f"retrieved {dataset.provenance['retrieved_on']}.")
+        years = f"{YEARS[0]} to {YEARS[-1]}" if source_year is None else str(source_year)
+        print(f"Statistics Canada data for {years}, retrieved {dataset.provenance['retrieved_on']}.")
 
 
 def _write_ranks(path, results):
@@ -233,12 +248,18 @@ def main(argv=None):
         help="Annual sales target in whole CAD dollars per format (default: %(default)s).",
     )
     parser.add_argument(
+        "--prior-year", action="store_true",
+        help=f"Use {YEARS[-1]} Ontario sales shares, the latest year in the included data. Requires --series.",
+    )
+    parser.add_argument(
         "--details", action="store_true",
         help="Show data source details and the individual report paths.",
     )
     args = parser.parse_args(argv)
     if args.annual_budget_cad < 0:
         parser.error("--annual-budget-cad must be nonnegative")
+    if args.prior_year and args.report:
+        parser.error("--prior-year requires --series. Remove --prior-year to build the report.")
     if args.save_source_zip and not args.report:
         parser.error("--save-source-zip requires --report")
     if args.snapshot and args.save_source_zip:
@@ -248,7 +269,8 @@ def main(argv=None):
             _build(args.output_dir, args.snapshot, args.annual_budget_cad,
                    save_source_zip=args.save_source_zip, details=args.details)
         else:
-            _build_budget(args.output_dir, args.series, args.annual_budget_cad, details=args.details)
+            _build_budget(args.output_dir, args.series, args.annual_budget_cad,
+                          details=args.details, prior_year=args.prior_year)
     except (OSError, ValueError) as error:
         task = "build the report" if args.report else "write the budget CSV"
         print(f"Could not {task}. {error}", file=sys.stderr)

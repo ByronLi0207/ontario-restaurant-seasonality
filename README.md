@@ -32,6 +32,8 @@ See the [budget options](docs/usage.md#write-an-ontario-budget-csv) for CSV colu
 
 Prior-year sales shares had lower mean monthly error than the seasonal median in all four
 [provincial backtests](examples/report.md#retrospective-allocation-checks-for-2024-and-2025).
+The default budget uses the seasonal median to reflect several years of sales. See how to
+[use the latest year's sales shares](docs/usage.md#use-the-latest-years-sales-shares) with `--prior-year`.
 
 ## More commands
 

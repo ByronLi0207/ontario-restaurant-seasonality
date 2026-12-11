@@ -74,6 +74,20 @@ def _percentage(share):
     return f"{Decimal(share.numerator * 100) / Decimal(share.denominator):.4f}"
 
 
+def test_pos_budget_help_identifies_required_monthly_options():
+    result = subprocess.run(
+        [sys.executable, "-m", "data_report.pos_budget", "--help"],
+        cwd=ROOT, capture_output=True, encoding="utf-8", timeout=15,
+    )
+
+    assert result.returncode == 0, result.stderr
+    help_text = " ".join(result.stdout.split())
+    assert ("--series {full_service,limited_service} Ontario restaurant format. "
+            "Required for monthly POS sales.") in help_text
+    assert ("--annual-budget-cad ANNUAL_BUDGET_CAD Target in whole CAD dollars. "
+            "Required for monthly POS sales.") in help_text
+
+
 @pytest.mark.parametrize("series", ["full_service", "limited_service"])
 def test_example_pos_budget_agrees_with_independent_calculation(tmp_path, series):
     assert not list(tmp_path.iterdir())

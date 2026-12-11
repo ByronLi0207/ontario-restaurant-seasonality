@@ -16,6 +16,16 @@ The file name includes the format. A rerun in the same folder warns when it repl
 Use `--output-dir output/ontario` to save the budget in a different folder.
 Use `--details` to see the benchmark source and retrieval date.
 
+### Use the latest year's sales shares
+
+The default budget uses the median monthly sales pattern from 2022 to 2025 to reflect several years of provincial sales. Use `--prior-year` to split the target in proportion to each month's share of Ontario sales in the latest complete year in the bundled data, 2025.
+
+```sh
+python3 -m data_report --series full_service --annual-budget-cad 960000 --prior-year
+```
+
+This writes `output/annual-budget-full_service-prior-year.csv`. The `source_year` column gives the year used to calculate `annual_budget_share`.
+
 ## Write a store budget from POS sales
 
 Use a comma-delimited UTF-8 POS file with one row for each month of a calendar year. Total transactions by month. Use headers `month` (`YYYY-MM`) and `net_sales_cad` (before tax, at most two decimal places). Quote amounts that contain commas. The year's sales must be positive.
@@ -45,7 +55,7 @@ The share gap is store minus Ontario, in percentage points. The tool computes th
 Use `--month-column` and `--sales-column` to read different POS headers with the same CSV output columns.
 Use `--plan-year 2027` to add `budget_month`, `series`, `budget_gap_cad`, and `basis` to the CSV.
 `source_month` still names the month in the POS file. `budget_gap_cad` is the store budget minus the Ontario budget.
-Use `--details` to explain how the store and Ontario shares are calculated on standard error.
+Use `--details` to show how the store and Ontario shares are calculated. The explanation goes to the diagnostics stream (`stderr`), so `> store-budget.csv` saves only the CSV.
 
 For a real dataset, [run the Austin beverage receipts example](case-austin-receipts.md#use-the-bundled-receipts).
 

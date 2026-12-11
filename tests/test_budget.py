@@ -70,6 +70,53 @@ def test_budget_files_keep_both_formats_and_warn_on_overwrite(tmp_path, monkeypa
     assert limited_service.read_bytes() == original_limited_service
 
 
+@pytest.mark.parametrize("series", ["full_service", "limited_service"])
+def test_prior_year_budget_uses_latest_ontario_sales_shares(tmp_path, capsys, series):
+    from data_report.budget import allocate_annual_budget
+
+    target = 960_000
+    options = ["--series", series, "--annual-budget-cad", str(target), "--output-dir", str(tmp_path)]
+    assert cli.main(options) == 0
+    default_path = tmp_path / f"annual-budget-{series}.csv"
+    default_csv = default_path.read_bytes()
+    capsys.readouterr()
+
+    assert cli.main([*options, "--prior-year"]) == 0
+    captured = capsys.readouterr()
+    prior_year_path = tmp_path / f"annual-budget-{series}-prior-year.csv"
+    assert "2025 Ontario sales shares" in captured.out
+    assert str(prior_year_path) in captured.out
+    assert captured.err == ""
+    assert default_path.read_bytes() == default_csv
+
+    sales = {}
+    for row in _csv_rows(cli.SNAPSHOT_DIRECTORY / "ontario_restaurant_sales_2022_2025.csv"):
+        if row["series"] == series and row["reference_month"].startswith("2025-"):
+            sales[int(row["reference_month"][-2:])] = int(row["receipts_cad_thousands"])
+    total_sales = sum(sales.values())
+    shares = {month: Fraction(value, total_sales) for month, value in sales.items()}
+    allocation = allocate_annual_budget(shares, target)
+
+    rows = _csv_rows(prior_year_path)
+    assert [row["month"] for row in rows] == [f"{month:02d}" for month in range(1, 13)]
+    for month, row in enumerate(rows, start=1):
+        assert row.keys() == {"month", "series", "source_year", "annual_budget_share",
+                              "annual_budget_cad", "allocated_cad"}
+        assert row["series"] == series
+        assert row["source_year"] == "2025"
+        assert float(row["annual_budget_share"]) == pytest.approx(float(shares[month]), abs=1e-10)
+        assert int(row["annual_budget_cad"]) == target
+        assert int(row["allocated_cad"]) == allocation[month]
+    assert sum(int(row["allocated_cad"]) for row in rows) == target
+
+
+def test_prior_year_budget_requires_series(capsys):
+    with pytest.raises(SystemExit) as error:
+        cli.main(["--report", "--snapshot", "--prior-year"])
+    assert error.value.code == 2
+    assert "--prior-year requires --series" in capsys.readouterr().err
+
+
 def test_custom_budget_csv_matches_report_allocations(tmp_path, monkeypatch, capsys):
     target = "1001"
     for series in ("full_service", "limited_service"):
