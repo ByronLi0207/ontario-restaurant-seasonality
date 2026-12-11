@@ -26,6 +26,7 @@ _UNDECODED_BYTE = re.compile("[\udc80-\udcff]")
 _YEAR_FIRST_DATE = re.compile(r"([0-9]{4})([-/])([0-9]{1,2})\2([0-9]{1,2})")
 _MONTH_FIRST_DATE = re.compile(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})")
 _BUDGET_MONTH = re.compile(r"([0-9]{4})-(0[1-9]|1[0-2])")
+_NET_SALES_HEADERS = ("Net Sales (CAD)", "Net Sales", "Net Sales CAD")
 _LOCATION_HEADERS = (
     "Store ID", "Budget month", "Planned open days", "Store budget (CAD)", "Ontario budget (CAD)",
     "Store minus Ontario (CAD)", "Restaurant format", "Sales history month",
@@ -98,10 +99,12 @@ def _column(header, line, field, flag=None, required=True):
 def _sized_rows(records, header):
     for line, row in records:
         if len(row) < len(header):
-            column = len(row)
-            raise ValueError(
-                f"{_cell(line, column, header[column])}: missing field. Match the columns in the header."
-            )
+            for column in range(len(row), len(header)):
+                if header[column]:
+                    raise ValueError(
+                        f"{_cell(line, column, header[column])}: missing field. Match the columns in the header."
+                    )
+            row.extend([""] * (len(header) - len(row)))
         if len(row) > len(header):
             raise ValueError(
                 f"line {line}, column {len(header) + 1}: extra field. "
@@ -150,7 +153,10 @@ def _calendar_rows(records, header_line, header, month_column, month_field):
 
 def _read_amount(raw_amount, cell, *, signed=False):
     if not raw_amount:
-        raise ValueError(f"{cell}: missing amount. Enter net sales before tax, or 0 if closed.")
+        raise ValueError(
+            f"{cell}: missing amount. Recover net sales before tax from the POS records. "
+            "Enter 0 only for confirmed zero sales."
+        )
     direction = 1
     if signed:
         if raw_amount.startswith("-"):
@@ -391,8 +397,11 @@ def _location_date(value, cell, *, monthly=False):
             return date(int(month_first[3]), int(month_first[1]), int(month_first[2]))
     except ValueError:
         pass
-    formats = "YYYY-MM, YYYY-MM-DD, YYYY/MM/DD, or M/D/YYYY" if monthly else "YYYY-MM-DD, YYYY/MM/DD, or M/D/YYYY"
-    raise ValueError(f"{cell}: invalid date {value!r}. Enter a valid date in {formats}.")
+    formats = ("YYYY-MM, " if monthly else "") + "YYYY-MM-DD, YYYY/MM/DD, or month-first M/D/YYYY"
+    fix = f"Enter a valid date in {formats}."
+    if "/" in value and not year_first:
+        fix += " Convert day-first dates to YYYY-MM-DD before retrying."
+    raise ValueError(f"{cell}: invalid date {value!r}. {fix}")
 
 
 def _require_location_months(values, year, key, cell, fix):
@@ -414,15 +423,12 @@ def _column_from(header, line, *fields, required=True):
 
 def _read_location_sales(path, *, on_day=None):
     with _csv_input(path) as (records, header_line, header):
+        location = _column_from(header, header_line, "Store ID", "Location", "Location ID")
+        day = _column_from(header, header_line, "Business Date", "Date")
+        amount = _column_from(header, header_line, *_NET_SALES_HEADERS)
         if on_day is None:
-            location = _location_column(header, header_line)
-            day = _column(header, header_line, "Business Date")
-            amount = _column(header, header_line, "Net Sales (CAD)")
             trading = _column(header, header_line, "Trading Day")
         else:
-            location = _column_from(header, header_line, "Store ID", "Location", "Location ID")
-            day = _column_from(header, header_line, "Business Date", "Date")
-            amount = _column_from(header, header_line, "Net Sales (CAD)", "Net Sales")
             trading = _column_from(header, header_line, "Trading Day", "Open/Closed", required=False)
         year = None
         stores = {}

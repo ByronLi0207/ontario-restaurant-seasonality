@@ -90,9 +90,39 @@ def test_month_close_balances_actuals_and_frozen_budget_separately(close_inputs)
     assert not (close_inputs / "manager.csv").exists()
 
 
+def test_month_close_accepts_excel_net_sales_header(close_inputs):
+    actuals = close_inputs / "actuals.csv"
+    text = actuals.read_text(encoding="utf-8-sig").replace(" NET  SALES ", " Net Sales CAD ")
+    _save(close_inputs, actuals.name, text)
+
+    result = _close(close_inputs)
+
+    assert result.returncode == 0, result.stderr
+    assert "CAD 1,400.25 above the approved budget" in result.stdout
+
+
+def test_month_close_accepts_omitted_empty_trailing_cells(close_inputs):
+    actuals = close_inputs / "actuals.csv"
+    text = actuals.read_text(encoding="utf-8-sig")
+    text = text.replace("Net Orders\n", "Net Orders,,\n", 1).replace("1000.25,40\n", "1000.25,40,,\n", 1)
+    _save(close_inputs, actuals.name, text.replace("\n", "\r\n"))
+
+    result = _close(close_inputs)
+
+    assert result.returncode == 0, result.stderr
+    assert "CAD 1,400.25 above the approved budget" in result.stdout
+
+
 @pytest.mark.parametrize(("filename", "old", "new", "message"), [
     ("actuals.csv", '0017,2026-02-03,(50.25),0', '0017,2026-02-01,(50.25),0', "column 2 ('Date'): duplicate date"),
     ("actuals.csv", '"1,250.50"', '"1,25.50"', "column 3 ('NET  SALES'): enter a CAD amount"),
+    pytest.param("actuals.csv", "2/1/2026", "13/02/2026",
+                 "Convert day-first dates to YYYY-MM-DD", id="day_first_date"),
+    pytest.param("actuals.csv", '"1,250.50"', "",
+                 "Recover net sales before tax from the POS records. Enter 0 only for confirmed zero sales.",
+                 id="missing_net_sales"),
+    pytest.param("actuals.csv", "1000.25,40", "1000.25",
+                 "column 4 ('Net Orders'): missing field", id="missing_named_field"),
     ("actuals.csv", "B-03,2026-01-30,1100,51\n", "", "store 'B-03' is missing actuals for 2026-01"),
     ("stores.csv", "0017,Café | East", "0017,Café | East\n0017,Duplicate", "column 1 ('Store ID'): duplicate store"),
     ("stores.csv", "0017,Café | East\n", "", "column 1 ('Store ID'): unknown store '0017'"),

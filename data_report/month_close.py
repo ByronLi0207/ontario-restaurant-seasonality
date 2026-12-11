@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .pos_budget import (
+    _NET_SALES_HEADERS,
     _cell,
     _column,
     _column_from,
@@ -52,7 +53,7 @@ def _read_actuals(path, targets, close):
     with _csv_input(path) as (records, head, header):
         store = _column_from(header, head, "Store ID", "Location ID", "Location")
         day = _column_from(header, head, "Business Date", "Date")
-        amount = _column_from(header, head, "Net Sales (CAD)", "Net Sales")
+        amount = _column_from(header, head, *_NET_SALES_HEADERS)
         actuals = {key: {} for key in targets}
         seen = set()
         for line, row in _sized_rows(records, header):

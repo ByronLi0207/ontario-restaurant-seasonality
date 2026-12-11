@@ -113,11 +113,11 @@ The command produces the same CSV and terminal message as the example above.
 
 Use one daily POS export and one opening plan for all stores. The [daily POS file](../examples/multi-location-pos.csv) and [opening plan](../examples/multi-location-plan.csv) are synthetic examples. The daily file has three sample dates per month per store. Use your full daily export for a budget.
 
-The POS file needs `Business Date`, `Location`, `Net Sales (CAD)`, and `Trading Day`. Include records from all 12 months of one history year, with one row per store and date. Use `1` for an open day and `0` with zero sales for a closed day. A date with no row adds no open day. Enter nonnegative net sales before tax, with up to two decimal places. You can leave extra columns such as `Net Orders` in the export.
+The POS file needs `Business Date`, `Location`, `Net Sales (CAD)`, and `Trading Day`. It also accepts `Date` for `Business Date`, `Location ID` for `Location`, and `Net Sales` or `Net Sales CAD` for the sales column. Include records from all 12 months of one history year, with one row per store and date. Use `1` for an open day and `0` with zero sales for a closed day. A date with no row adds no open day. Enter nonnegative net sales before tax, with up to two decimal places. You can leave extra columns such as `Net Orders` in the export.
 
 The plan needs `Location`, `Budget Month`, `Planned Open Days`, `Annual Target (CAD)`, and `Restaurant Format`. Use one row per store and month for all 12 months of one budget year. Repeat the whole-dollar target and format (`full_service` or `limited_service`) on each row for that store. Use `0` for a planned closure. Use the same store IDs in both files. Either file can use `Store ID` for the `Location` header.
 
-Save the files as UTF-8 CSV. Header case and spacing can vary. Quote amounts with thousands separators, such as `"1,250.50"`. Use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY` for dates. A budget month can also use `YYYY-MM`. Blank rows are fine.
+Save the files as UTF-8 CSV. Header case and spacing can vary. Quote amounts with thousands separators, such as `"1,250.50"`. Use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY` for dates. Convert the entire date column of a day-first export to `YYYY-MM-DD` before running. For example, the tool reads `02/11/2026` as February 11, so write November 2 as `2026-11-02`. A budget month can also use `YYYY-MM`. Blank rows are fine, and individual rows may omit empty cells under unnamed trailing headers.
 
 ```sh
 python3 -m data_report.pos_budget examples/multi-location-pos.csv --location-plan examples/multi-location-plan.csv
@@ -257,13 +257,13 @@ Close month,Store ID,Store name,Actual sales (CAD),Approved budget (CAD),Actual 
 2027-01,NL-042,Sample Store B,59604.68,58747.00,857.68,50363.00,50363.00,59604.68,766253.00,765395.32
 ```
 
-- Use a [daily POS export](../examples/month-close-actuals.csv) with `Location ID`, `Date`, and `Net Sales`. `Store ID` or `Location`, `Business Date`, and `Net Sales (CAD)` also work. Include one row per recorded store and date, with net sales before tax in CAD to the cent. Include actuals from January through the close month, with a zero row for any month without sales. The tool ignores sales after close and sales from other years. A minus sign or parentheses marks a daily net refund.
+- Use a [daily POS export](../examples/month-close-actuals.csv) with `Location ID`, `Date`, and `Net Sales`. `Store ID` or `Location`, `Business Date`, and `Net Sales (CAD)` or `Net Sales CAD` also work. Include one row per recorded store and date, with net sales before tax in CAD to the cent. Recover blank sales from the POS and enter zero only for confirmed zero sales. Include actuals from January through the close month, with a zero row for any month without sales. The tool ignores sales after close and sales from other years. A minus sign or parentheses marks a daily net refund.
 - Use a [store roster](../examples/month-close-stores.csv) with `Store ID` and `Store name`. The [annual targets](../examples/annual-targets.csv) select the stores to report. Use `Store ID` and `Annual target (CAD)` for these signed-off whole-dollar totals.
 - Both budgets need `Store ID`, `Budget month`, and `Store budget (CAD)`. Include the close and following month in the approved file and all 12 months of the close year in the revised file. The revised budgets through December must add up to each store's signed-off target. The tool treats revised rows through close as frozen and checks the label when the file has `Status` (`Locked`) or `Calendar basis` (`Locked budget`). For a December close, include the following January in both budget files under the same header.
 
 Budget left after close subtracts the frozen amounts in the revision from the target. Sales needed for annual target subtracts year-to-date actual sales from the target. A negative value there means the store has already reached the target.
 
-Save inputs as UTF-8 CSV. Header case and spacing can vary. Quote amounts with comma separators and use a decimal point. Dates can be `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Budget months also accept `YYYY-MM`. Import `Store ID` as Text in Excel to retain leading zeroes. Use `--output output/month-close.md` for one Markdown handoff with the input file names and the reporting month above the table.
+Use the same [CSV and date formats as the multi-store budget](#budget-several-stores). Convert the entire date column of a day-first POS export to `YYYY-MM-DD`. Import `Store ID` as Text in Excel to retain leading zeroes. Use `--output output/month-close.md` for one Markdown handoff with the input file names and the reporting month above the table.
 
 ## Budget a renovation by date
 

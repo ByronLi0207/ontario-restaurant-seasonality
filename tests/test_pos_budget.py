@@ -195,7 +195,7 @@ def test_pos_budget_warns_about_zero_sales_months_without_changing_csv(tmp_path)
     ("month,net_sales_cad\n2025-01,100\n2025-01,110\n", ("line 3", "column 1", "one row per month")),
     ("month,net_sales_cad\n2025-01,100\n2024-02,110\n", ("line 3", "column 1", "month")),
     ("month,net_sales_cad\n2025-01,100\n", ("line", "column", "2025-02", "Add one row")),
-    ("month,net_sales_cad\n2025-01, \n", ("line 2", "column 2", "missing", "0 if closed")),
+    ("month,net_sales_cad\n2025-01, \n", ("line 2", "column 2", "missing", "0 only for confirmed zero sales")),
     ("month,net_sales_cad\n ,100\n", ("line 2", "column 1", "missing", "YYYY-MM")),
     ("month,net_sales_cad\n2025-02-29T00:00:00.000,100\n", ("line 2", "column 1", "last day")),
     ("month,net_sales_cad\n2025-02-28T12:00:00.000,100\n", ("line 2", "column 1", "midnight")),

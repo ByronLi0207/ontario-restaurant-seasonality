@@ -102,6 +102,19 @@ def test_revision_matches_hand_calculated_budgets_in_a_non_utf8_locale(tmp_path,
     ]
 
 
+@pytest.mark.parametrize("sales_header", ["Net Sales", "Net Sales CAD"])
+def test_revision_accepts_daily_pos_header_aliases(tmp_path, exports, sales_header):
+    sales = exports[0]
+    header, *rows = _read_csv(sales)
+    _write_csv(sales, [["Date", "Location ID", sales_header, *header[3:]], *rows])
+
+    result = _run_revision(tmp_path, exports)
+
+    assert result.returncode == 0, result.stderr
+    annual = tmp_path / "output/location-budget-revision-annual.csv"
+    assert _read_csv(annual)[1:] == [[STORE_IDS[0], "13254", "13254"], [STORE_IDS[1], "8504", "8504"]]
+
+
 def test_revision_writes_one_markdown_handoff_with_escaped_keys(tmp_path, exports):
     result = _run_revision(tmp_path, exports, ("--output", "handoff/review.md", "--details"))
 
