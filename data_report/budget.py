@@ -1,5 +1,6 @@
 """Allocate an annual sales budget using the monthly median index profile."""
 
+from argparse import ArgumentTypeError
 from collections.abc import Mapping
 from fractions import Fraction
 
@@ -7,6 +8,16 @@ from .analysis import MonthSummary
 
 
 DEFAULT_ANNUAL_BUDGET_CAD = 960_000
+
+
+def parse_annual_budget_cad(value: str) -> int:
+    """Parse a command-line target in whole Canadian dollars."""
+    try:
+        return int(value)
+    except ValueError as error:
+        raise ArgumentTypeError(
+            f"Enter the target in whole Canadian dollars, for example 1200000 (received {value!r})."
+        ) from error
 
 
 def annual_budget_shares(profile: Mapping[int, MonthSummary]) -> dict[int, Fraction]:

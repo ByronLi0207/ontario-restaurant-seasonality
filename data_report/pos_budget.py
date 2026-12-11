@@ -14,7 +14,7 @@ from shutil import copy2
 from tempfile import TemporaryDirectory
 
 from .analysis import MONTHS, SERIES, analyze
-from .budget import allocate_annual_budget, annual_budget_shares
+from .budget import allocate_annual_budget, annual_budget_shares, parse_annual_budget_cad
 from .data import SERIES_LABELS, load_snapshot
 
 
@@ -1023,7 +1023,7 @@ def main(argv=None):
     monthly_options = [
         parser.add_argument("--series", action="append", choices=SERIES,
                             help="Ontario restaurant format. Required for monthly POS sales."),
-        parser.add_argument("--annual-budget-cad", action="append", type=int,
+        parser.add_argument("--annual-budget-cad", action="append", type=parse_annual_budget_cad,
                             help="Target in whole CAD dollars. Required for monthly POS sales."),
         parser.add_argument("--month-column", action="append", help="POS header for YYYY-MM or ISO month-end dates."),
         parser.add_argument("--sales-column", action="append", help="POS header for net sales before tax in CAD."),

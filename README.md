@@ -30,11 +30,16 @@ Open output/annual-budget-full_service.csv.
 
 See the [budget options](docs/usage.md#write-an-ontario-budget-csv) for CSV columns, formats, and output folders.
 
-By default, the tool splits the target using each month's median share of Ontario's annual sales across the bundled years.
-The median is the middle value after sorting the shares, or the average of the middle pair. Add `--prior-year` to
+By default, the tool takes each month's median share of Ontario's annual sales across the bundled years and scales the
+shares to add up to 100%. This gives you a multi-year benchmark for your monthly budget. The median is the middle value
+after sorting the shares, or the average of the middle pair.
+
+For a budget that follows the latest provincial sales pattern, add `--prior-year` to
 [use only the latest year in the bundled data](docs/usage.md#use-the-latest-years-sales-shares).
-In all four [checks of past Ontario sales](examples/report.md#retrospective-allocation-checks-for-2024-and-2025),
-the previous year's pattern came closer to the actual monthly sales shares on average.
+The prior-year method had the lowest average absolute error in monthly sales shares in all four
+[checks of past Ontario sales](examples/report.md#retrospective-allocation-checks-for-2024-and-2025).
+For full-service restaurants in 2024, the median had slightly higher error than an equal split across months.
+The checks cover province-wide sales in 2024 and 2025.
 
 ## More commands
 

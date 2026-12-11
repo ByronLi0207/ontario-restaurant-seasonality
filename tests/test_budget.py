@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from data_report import __main__ as cli
+from data_report import __main__ as cli, pos_budget
 from data_report.analysis import MonthSummary
 
 
@@ -46,6 +46,24 @@ def test_allocation_requires_normalized_nonnegative_exact_shares():
         allocate_annual_budget({1: Fraction(2), 2: Fraction(-1)}, 12)
     with pytest.raises(ValueError, match="whole dollars"):
         allocate_annual_budget({1: Fraction(1)}, -1)
+
+
+@pytest.mark.parametrize("main, inputs", [
+    pytest.param(cli.main, [], id="ontario"),
+    pytest.param(pos_budget.main, ["examples/pos-monthly-sales.csv"], id="pos"),
+])
+def test_fractional_annual_budget_explains_whole_dollars(main, inputs, capsys):
+    with pytest.raises(SystemExit) as error:
+        main([*inputs, "--series", "limited_service", "--annual-budget-cad", "1200000.5"])
+
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    message = captured.err.splitlines()[-1]
+    assert "--annual-budget-cad" in message
+    assert "1200000.5" in message
+    assert "whole Canadian dollars" in message
+    assert "for example 1200000" in message
+    assert captured.out == ""
 
 
 def test_budget_files_keep_both_formats_and_warn_on_overwrite(tmp_path, monkeypatch, capsys):

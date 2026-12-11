@@ -20,6 +20,17 @@ def test_online_chart_data_links_open_markdown():
         assert [(guide.parent / link).resolve() for link in links] == [chart_data], guide.name
 
 
+def test_ontario_budget_guide_explains_the_default_and_prior_year():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme.split("## Write an Ontario budget CSV\n", 1)[1].split("\n## ", 1)[0]
+    guidance = " ".join(section.split())
+
+    assert "multi-year benchmark" in guidance
+    assert "latest provincial sales pattern" in guidance and "`--prior-year`" in guidance
+    assert "lowest average absolute error in monthly sales shares in all four" in guidance
+    assert "full-service restaurants in 2024" in guidance and "an equal split across months" in guidance
+
+
 def test_trading_day_schedules_match_without_report_dependencies():
     guide = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
     lines = guide.splitlines()

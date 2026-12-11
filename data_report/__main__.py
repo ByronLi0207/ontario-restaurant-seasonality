@@ -13,7 +13,7 @@ from threading import Lock
 from .analysis import (
     MONTHS, PERIODS, SERIES, YEARS, analyze, leave_one_year_out, month_extrema, sales_shares_for_year,
 )
-from .budget import DEFAULT_ANNUAL_BUDGET_CAD, allocate_annual_budget, annual_budget_shares
+from .budget import DEFAULT_ANNUAL_BUDGET_CAD, allocate_annual_budget, annual_budget_shares, parse_annual_budget_cad
 from .chart_data import render_chart_html
 from .data import load_live, load_live_with_archive, load_snapshot
 from .publication import stage_generation
@@ -244,7 +244,7 @@ def main(argv=None):
         help="Save the budget CSV or report files here (default: output).",
     )
     parser.add_argument(
-        "--annual-budget-cad", type=int, default=DEFAULT_ANNUAL_BUDGET_CAD,
+        "--annual-budget-cad", type=parse_annual_budget_cad, default=DEFAULT_ANNUAL_BUDGET_CAD,
         help="Annual sales target in whole CAD dollars per format (default: %(default)s).",
     )
     parser.add_argument(
