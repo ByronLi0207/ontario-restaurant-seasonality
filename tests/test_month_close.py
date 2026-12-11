@@ -102,6 +102,92 @@ def test_month_close_accepts_excel_net_sales_header(close_inputs):
     assert "CAD 1,400.25 above the approved budget" in result.stdout
 
 
+def test_month_close_accepts_monthly_actuals_from_the_ledger(close_inputs):
+    _save(close_inputs, "actuals.csv", (
+        'Location ID,Month,Net Sales (CAD)\n'
+        '0017,2026-01,1000.25\n0017,2026-02,"1,200.25"\n'
+        'B-03,2026-01,1100\nB-03,2026-02,2600\n'
+        '0017,2026-03,999999\n'
+    ))
+    result = _close(close_inputs, "--output", "ledger-close.md")
+
+    assert result.returncode == 0, result.stderr
+    assert "CAD 1,400.25 above the approved budget" in result.stdout
+    report = (close_inputs / "ledger-close.md").read_text(encoding="utf-8")
+    assert "- Monthly actuals from actuals.csv" in report
+    assert r"| 0017 | Café \| East | 1,200.25 | 1,300.00 | -99.75 |" in report
+    assert "| 2,200.50 | 12,150.00 | 12,199.50 |" in report
+
+
+def test_month_close_monthly_actuals_keep_cents_and_store_names_in_bom_crlf_export(close_inputs):
+    _save(close_inputs, "actuals.csv", (
+        'Location ID,Month,Net Sales (CAD)\r\n'
+        '0017,2026-01,1000.25\r\n0017,2026-02-28,"1,200.25"\r\n'
+        'B-03,2026-01,1100\r\nB-03,2026-02,(50.09)\r\n'
+    ))
+
+    result = _close(close_inputs, "--output", "ledger-close.md")
+
+    assert result.returncode == 0, result.stderr
+    assert "CAD 1,249.84 below the approved budget" in result.stdout
+    report = (close_inputs / "ledger-close.md").read_text(encoding="utf-8")
+    assert "| 0017 | Caf\u00e9 \\| East | 1,200.25 |" in report
+    assert "| B-03 | Sample West | -50.09 |" in report
+
+
+def test_month_close_uses_daily_date_over_conflicting_month_header(close_inputs):
+    baseline = _close(close_inputs, "--output", "baseline.csv")
+    assert baseline.returncode == 0, baseline.stderr
+    source = close_inputs / "actuals.csv"
+    header, *rows = source.read_text(encoding="utf-8-sig").splitlines()
+    _save(close_inputs, source.name, "\r\n".join([
+        "Month," + header, *(f"2026-12,{row}" for row in rows if row),
+    ]))
+
+    result = _close(close_inputs, "--output", "with-month.csv")
+
+    assert result.returncode == 0, result.stderr
+    assert (close_inputs / "with-month.csv").read_bytes() == (close_inputs / "baseline.csv").read_bytes()
+
+
+@pytest.mark.parametrize(("rows", "message"), [
+    pytest.param('0017,2026-01,"1\u202f200,25"\n', "Use a decimal point", id="localized-amount"),
+    pytest.param("0017,2026-01,\n", "missing amount", id="blank-amount"),
+    pytest.param("0017,2026-01,1000\n", "missing actuals for 2026-02", id="only-one-row"),
+    pytest.param("0017,2026-01,1000\n0017,2026-01-31,2000\n", "duplicate month 2026-01",
+                 id="same-month-two-spellings"),
+    pytest.param("0017,01/02/2026,1000\n0017,2026-02,1200\nB-03,2026-01,1100\nB-03,2026-02,2600\n",
+                 "use the last day of the reporting month or YYYY-MM",
+                 id="ambiguous-month-date"),
+])
+def test_month_close_rejects_incomplete_or_ambiguous_monthly_actuals(close_inputs, rows, message):
+    _save(close_inputs, "actuals.csv", "Location ID,Month,Net Sales (CAD)\n" + rows)
+    _save(close_inputs, "previous.csv", "previous handoff\n")
+
+    result = _close(close_inputs, "--output", "previous.csv")
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "actuals.csv: line " in result.stderr and message in result.stderr
+    assert (close_inputs / "previous.csv").read_text(encoding="utf-8-sig") == "previous handoff\n"
+
+
+def test_month_close_rejects_localized_amount_spilling_into_unused_column(close_inputs):
+    _save(close_inputs, "actuals.csv", (
+        "Location ID,Month,Net Sales (CAD),\n"
+        "0017,2026-01,1000,25\n0017,2026-02,1200\n"
+        "B-03,2026-01,1100\nB-03,2026-02,2600\n"
+    ))
+    _save(close_inputs, "previous.csv", "previous handoff\n")
+
+    result = _close(close_inputs, "--output", "previous.csv")
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "actuals.csv: line 2, column 4: value under an empty header" in result.stderr
+    assert (close_inputs / "previous.csv").read_text(encoding="utf-8-sig") == "previous handoff\n"
+
+
 def test_month_close_accepts_omitted_empty_trailing_cells(close_inputs):
     actuals = close_inputs / "actuals.csv"
     text = actuals.read_text(encoding="utf-8-sig")
@@ -192,14 +278,17 @@ def test_month_close_checks_that_a_dated_budget_carries_forward_closed_months(cl
 def test_month_close_documented_commands_and_output(tmp_path):
     guide = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
     section = guide.split("## Build a month-close handoff\n", 1)[1].split("\n## ", 1)[0]
-    prep, handoff = [part.split("\n```", 1)[0].replace("\\\n", " ") for part in section.split("```sh\n")[1:]]
+    commands = [part.split("\n```", 1)[0].replace("\\\n", " ") for part in section.split("```sh\n")[1:]]
+    expected_summaries = [part.split("```", 1)[0] for part in section.split("```text\n")[1:]]
     (tmp_path / "examples").mkdir()
-    for line in (prep, handoff):
+    results = []
+    for line in commands:
         command = shlex.split(line)
         for path in (arg for arg in command if arg.startswith("examples/")):
             shutil.copyfile(ROOT / path, tmp_path / path)
         result = _run(tmp_path, *command[3:])
         assert result.returncode == 0, result.stderr
-    assert result.stdout.replace("\\", "/") == section.split("```text\n", 1)[1].split("```", 1)[0]
+        results.append(result.stdout.replace("\\", "/"))
+    assert results[1:] == expected_summaries
     expected_csv = section.split("```csv\n", 1)[1].split("```", 1)[0]
     assert (tmp_path / "output/month-close.csv").read_text(encoding="utf-8-sig") == expected_csv

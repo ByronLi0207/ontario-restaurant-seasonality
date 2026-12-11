@@ -167,6 +167,63 @@ def test_pos_budget_accepts_compact_months_in_sales_and_opening_plan(tmp_path):
     assert [row["store_budget_cad"] for row in rows] == ["80000"] * 12
 
 
+def test_pos_budget_reads_opening_schedule_export_headers(tmp_path):
+    sales = ROOT / "examples/pos-sales-days.csv"
+    standard_plan = ROOT / "examples/pos-planned-days.csv"
+    exported_plan = tmp_path / "opening-schedule.csv"
+    exported_plan.write_text(
+        standard_plan.read_text(encoding="utf-8").replace("month,planned_days", "Report Month,Planned Open Days", 1),
+        encoding="utf-8",
+    )
+
+    standard = _run_budget(tmp_path, sales, options=("--planned-days", str(standard_plan)))
+    exported = _run_budget(tmp_path, sales, options=("--planned-days", str(exported_plan)))
+
+    assert standard.returncode == 0, standard.stderr
+    assert exported.returncode == 0, exported.stderr
+    assert exported.stdout == standard.stdout
+    assert exported.stderr == standard.stderr
+
+
+def test_opening_schedule_export_prefers_canonical_columns_in_bom_crlf_file(tmp_path):
+    sales = ROOT / "examples/pos-sales-days.csv"
+    standard = ROOT / "examples/pos-planned-days.csv"
+    export = tmp_path / "opening-schedule.csv"
+    rows = standard.read_text(encoding="utf-8").splitlines()[1:]
+    lines = ["Report Month,Planned Open Days,month,planned_days,Calendar Revision,"]
+    lines.extend(f"2027-12,31,{row},F\u00eate," for row in rows)
+    export.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8-sig"))
+
+    expected = _run_budget(tmp_path, sales, options=("--planned-days", str(standard)))
+    result = _run_budget(tmp_path, sales, options=("--planned-days", str(export)))
+
+    assert result.returncode == expected.returncode == 0, result.stderr
+    assert result.stdout == expected.stdout
+
+
+@pytest.mark.parametrize(("header", "first_row", "append_months", "message"), [
+    pytest.param("Report Month,Planned Open Days", "2026-01,", True, "missing day count", id="blank-count"),
+    pytest.param("Report Month,Planned Open Days", '2026-01,"26,0"', True, "invalid day count", id="decimal-count"),
+    pytest.param("Report Month,Planned Open Days", "2026-01,26", False, "missing months 2026-02", id="only-one-row"),
+    pytest.param("Report Month,Planned Open Days,", "2026-01,26,5", True, "value under an empty header",
+                 id="unquoted-decimal-with-unused-header"),
+])
+def test_opening_schedule_export_rejects_bad_counts_and_short_plans(
+    tmp_path, header, first_row, append_months, message,
+):
+    plan = tmp_path / "opening-schedule.csv"
+    rows = [header, first_row]
+    if append_months:
+        rows.extend(f"2026-{month:02d},22" for month in range(2, 13))
+    plan.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    result = _run_budget(tmp_path, ROOT / "examples/pos-sales-days.csv", options=("--planned-days", str(plan)))
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "opening-schedule.csv: line " in result.stderr and message in result.stderr
+
+
 @pytest.mark.parametrize(("month", "label"), [(1, "Jan\u00a02024"), (9, "Sept 2024")])
 def test_pos_budget_accepts_month_labels_from_spreadsheets(tmp_path, month, label):
     source = tmp_path / "spreadsheet-export.csv"
@@ -240,6 +297,69 @@ def test_pos_budget_compares_toast_monthly_export_with_canada(tmp_path, toast_sa
     assert rows[0]["benchmark_budget_cad"] == "66729"
     for column in ("store_budget_cad", "benchmark_budget_cad"):
         assert sum(int(row[column]) for row in rows) == BUDGET
+
+
+def test_monthly_pos_budget_can_use_the_latest_complete_regional_year(tmp_path, toast_sales_file):
+    options = ("--region", "Prince Edward Island", "--plan-year", "2027", "--details")
+    default = _run_budget(tmp_path, toast_sales_file, options=options)
+    latest = _run_budget(tmp_path, toast_sales_file, options=(*options, "--prior-year"))
+
+    assert default.returncode == latest.returncode == 0, latest.stderr
+    assert "Used Prince Edward Island sales from Statistics Canada (2025)" in latest.stderr
+    default_rows = list(csv.DictReader(default.stdout.splitlines()))
+    rows = list(csv.DictReader(latest.stdout.splitlines()))
+    assert len(rows) == 12
+    assert {row["benchmark_source_year"] for row in rows} == {"2025"}
+    assert {row["benchmark_region"] for row in rows} == {"Prince Edward Island"}
+    assert rows[0]["budget_month"] == "2027-01"
+    assert rows[0]["benchmark_budget_cad"] == "52496"
+    assert rows[6]["benchmark_budget_cad"] == "125397"
+    assert sum(int(row["benchmark_budget_cad"]) for row in rows) == BUDGET
+    assert [row["store_budget_cad"] for row in rows] == [row["store_budget_cad"] for row in default_rows]
+    assert "benchmark_source_year" not in default_rows[0]
+
+
+def test_latest_year_benchmark_uses_exact_pos_headers_with_bom_and_crlf(tmp_path):
+    source = tmp_path / "export.csv"
+    lines = ["Report Month,Net Sales (CAD),month,net_sales_cad,Notes"]
+    lines.extend(f'bad,9999,2024-{month:02d},"1,234.50",Caf\u00e9' for month in range(1, 13))
+    source.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8-sig"))
+
+    result = _run_budget(tmp_path, source, annual_budget=1, options=("--prior-year", "--plan-year", "2027"))
+
+    assert result.returncode == 0, result.stderr
+    assert "Used Ontario sales from Statistics Canada (2025)" in result.stderr
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    assert len(rows) == 12
+    assert rows[0]["budget_month"] == "2027-01"
+    assert {row["net_sales_cad"] for row in rows} == {"1234.50"}
+    assert {row["benchmark_source_year"] for row in rows} == {"2025"}
+    assert rows[0]["store_budget_cad"] == "1"
+    assert sum(int(row["ontario_budget_cad"]) for row in rows) == 1
+
+
+@pytest.mark.parametrize(("sales", "message"), [
+    ('2024-01,"1\u202f234,56"', "Use a decimal point"),
+    ("2024-01,", "missing amount"),
+    ("2024-01,1234.56", "missing months 2024-02"),
+])
+def test_latest_year_benchmark_rejects_invalid_or_incomplete_store_sales(tmp_path, sales, message):
+    source = tmp_path / "incomplete.csv"
+    source.write_text(f"month,net_sales_cad\n{sales}\n", encoding="utf-8-sig")
+
+    result = _run_budget(tmp_path, source, options=("--prior-year",))
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert message in result.stderr
+
+
+def test_latest_year_benchmark_rejects_a_sales_per_open_day_budget(tmp_path):
+    result = _run_budget(tmp_path, ROOT / "examples/pos-sales-days.csv", options=("--prior-year",))
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "--prior-year requires monthly sales totals without opening days" in result.stderr
 
 
 def test_pos_budget_regional_opening_plan_uses_selected_benchmark(tmp_path):

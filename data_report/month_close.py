@@ -1,4 +1,4 @@
-"""Join daily POS actuals and monthly budgets for a store handoff."""
+"""Join sales actuals and monthly budgets for a store handoff."""
 
 import csv
 import sys
@@ -8,17 +8,20 @@ from tempfile import TemporaryDirectory
 
 from .pos_budget import (
     _NET_SALES_HEADERS,
+    _UNNAMED_SALES_VALUE_FIX,
     _cell,
     _column,
     _column_from,
     _comparison_markdown,
     _comparison_source_names,
     _csv_input,
+    _header_name,
     _location_column,
     _location_date,
     _location_key,
     _read_amount,
     _read_annual_targets,
+    _reporting_month,
     _revision_dollars,
     _sized_rows,
 )
@@ -52,33 +55,43 @@ def _read_roster(path):
 def _read_actuals(path, targets, close):
     with _csv_input(path) as (records, head, header):
         store = _column_from(header, head, "Store ID", "Location ID", "Location")
-        day = _column_from(header, head, "Business Date", "Date")
+        date_column = _column_from(header, head, "Business Date", "Date", "Month")
+        monthly = _header_name(header[date_column]) == "month"
         amount = _column_from(header, head, *_NET_SALES_HEADERS)
         actuals = {key: {} for key in targets}
         seen = set()
-        for line, row in _sized_rows(records, header):
-            date_cell = _cell(line, day, header[day])
-            business_date = _location_date(row[day], date_cell)
-            if business_date.year != close.year or business_date.month > close.month:
+        unnamed_value_fix = _UNNAMED_SALES_VALUE_FIX if monthly else None
+        for line, row in _sized_rows(records, header, unnamed_value_fix=unnamed_value_fix):
+            date_cell = _cell(line, date_column, header[date_column])
+            if monthly:
+                year, month, _ = _reporting_month(row[date_column].strip(), date_cell)
+                period = date(year, month, 1)
+            else:
+                period = _location_date(row[date_column], date_cell)
+            if period.year != close.year or period.month > close.month:
                 continue
             id_cell = _cell(line, store, header[store])
             key = _location_key(row, store, id_cell)
             if key not in actuals:
-                raise ValueError(f"{id_cell}: store {key!r} has no annual target. Add its target or use the POS export for the target stores.")
-            if (key, business_date) in seen:
+                source = "sales export" if monthly else "POS export"
+                raise ValueError(f"{id_cell}: store {key!r} has no annual target. Add its target or use the {source} for the target stores.")
+            if (key, period) in seen:
+                if monthly:
+                    raise ValueError(f"{date_cell}: duplicate month {period:%Y-%m} for store {key!r}. "
+                                     "Export one total per store and month.")
                 raise ValueError(f"{date_cell}: duplicate date for store {key!r}. Export one daily total per store and date.")
-            seen.add((key, business_date))
+            seen.add((key, period))
             amount_cell = _cell(line, amount, header[amount])
             cents = _read_amount(row[amount].strip(), amount_cell, signed=True)
             totals = actuals[key]
-            totals[business_date.month] = totals.get(business_date.month, 0) + cents
+            totals[period.month] = totals.get(period.month, 0) + cents
         for key, totals in actuals.items():
             missing = [f"{close.year:04d}-{m:02d}" for m in range(1, close.month + 1) if m not in totals]
             if missing:
-                cell = _cell(head, day, header[day])
+                cell = _cell(head, date_column, header[date_column])
                 raise ValueError(f"{cell}: store {key!r} is missing actuals for {', '.join(missing)}. "
                                  "Export sales for each month through close. Include a zero row for a month without sales.")
-    return actuals
+    return actuals, monthly
 
 
 def _read_budgets(path, targets, periods, close, *, revised=False):
@@ -133,7 +146,7 @@ def _format_cents(cents, *, grouped=False):
     return f"{sign}{whole}.{remainder:02d}"
 
 
-def _write_handoff(output, inputs, close_label, following_label, rows, summary):
+def _write_handoff(output, inputs, close_label, following_label, rows, summary, *, monthly_actuals):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".month-close-", dir=output.parent) as scratch:
         pending = Path(scratch) / output.name
@@ -149,7 +162,8 @@ def _write_handoff(output, inputs, close_label, following_label, rows, summary):
                 print(f"Amounts are in Canadian dollars. Next month is {following_label}.", file=stream)
                 sales, roster, approved, revised, targets = inputs
                 approved_name, revised_name = _comparison_source_names(approved, revised)
-                sources = (("POS actuals", sales.name), ("Store roster", roster.name), ("Approved budget", approved_name),
+                actuals_label = "Monthly actuals" if monthly_actuals else "POS actuals"
+                sources = ((actuals_label, sales.name), ("Store roster", roster.name), ("Approved budget", approved_name),
                            ("Revised budget", revised_name), ("Annual targets", targets.name))
                 for role, name in sources:
                     print(f"- {role} from {_comparison_markdown(name)}", file=stream)
@@ -177,7 +191,7 @@ def build_month_close(sales_csv, roster_csv, approved_csv, revised_csv, targets_
         following = date(close.year + (close.month == 12), close.month % 12 + 1, 1)
         stores = _read_roster(roster_csv)
         targets = _read_annual_targets(targets_csv, stores, require_all=False)
-        actuals = _read_actuals(sales_csv, targets, close)
+        actuals, monthly_actuals = _read_actuals(sales_csv, targets, close)
         approved = _read_budgets(approved_csv, targets, {close, following}, close)
         revised_periods = {date(close.year, month, 1) for month in range(1, 13)} | {following}
         revised = _read_budgets(revised_csv, targets, revised_periods, close, revised=True)
@@ -198,7 +212,9 @@ def build_month_close(sales_csv, roster_csv, approved_csv, revised_csv, targets_
         else:
             difference = "equal to the approved budget"
         summary = f"The {close_label} group sales were {difference}."
-        overwritten = _write_handoff(output, inputs, close_label, following.isoformat()[:7], rows, summary)
+        overwritten = _write_handoff(
+            output, inputs, close_label, following.isoformat()[:7], rows, summary, monthly_actuals=monthly_actuals,
+        )
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1

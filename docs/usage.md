@@ -85,6 +85,17 @@ Use `--plan-year 2027` to add `budget_month`, `series`, `budget_gap_cad`, and `b
 `source_month` still names the month in the POS file. `budget_gap_cad` is the store budget minus the Ontario budget.
 Use `--details` to see how the tool calculates the store and Ontario shares. The explanation stays on screen. `> store-budget.csv` saves only the CSV.
 
+For monthly totals without opening days, add `--prior-year` to compare the store with the latest complete year in the bundled benchmark. The `benchmark_source_year` column records that year alongside the store's `source_month`.
+
+```sh
+python3 -m data_report.pos_budget examples/pos-monthly-sales.csv --series full_service --annual-budget-cad 960000 --region "Prince Edward Island" --prior-year
+```
+
+```csv
+source_month,net_sales_cad,store_share_pct,benchmark_share_pct,share_gap_pp,store_budget_cad,benchmark_budget_cad,benchmark_region,benchmark_source_year
+2025-01,68420.75,6.3859,5.4684,0.9176,61305,52496,Prince Edward Island,2025
+```
+
 For a real dataset, [run the Austin beverage receipts example](case-austin-receipts.md#use-the-bundled-receipts).
 Another worked case [compares Australia's cafe and restaurant sales with Ontario's](case-australia-cafes.md#run-the-budget).
 See how [Hong Kong restaurant budgets shift when Lunar New Year moves](case-hong-kong-lunar-new-year.md).
@@ -128,6 +139,16 @@ python3 -m data_report.pos_budget examples/pos-sales-days.csv --series full_serv
 ```
 
 The command produces the same CSV and terminal message as the example above.
+
+A [schedule export](../examples/pos-planned-days-export.csv) can use `Report Month` and `Planned Open Days` when its `month` and `planned_days` headers are absent, respectively. Use whole day counts and leave unnamed columns empty. The export example produces the same CSV and terminal message.
+
+```sh
+python3 -m data_report.pos_budget examples/pos-sales-days.csv --series full_service --annual-budget-cad 960000 --planned-days examples/pos-planned-days-export.csv
+```
+
+```text
+Split CAD 960,000 across 12 months for full-service restaurants using sales per open day.
+```
 
 ## Budget several stores
 
@@ -284,6 +305,17 @@ Close month,Store ID,Store name,Actual sales (CAD),Approved budget (CAD),Actual 
 Budget left after close subtracts the frozen amounts in the revision from the target. Sales needed for annual target subtracts year-to-date actual sales from the target. A negative value there means the store has already reached the target.
 
 Use the same [CSV and date formats as the multi-store budget](#budget-several-stores). Convert the entire date column of a day-first POS export to `YYYY-MM-DD`. Import `Store ID` as Text in Excel to retain leading zeroes. Use `--output output/month-close.md` for one Markdown handoff with the input file names and the reporting month above the table.
+
+For [posted monthly sales](../examples/month-close-ledger.csv), use `Month` with one sales total per store and month. Use `YYYY-MM` or a month-end date such as `2027-01-31`, and leave unnamed columns empty. The tool reads `Month` when neither `Business Date` nor `Date` is present.
+
+```sh
+python3 -m data_report.pos_budget examples/month-close-ledger.csv --store-roster examples/month-close-stores.csv --approved-budget examples/location-budget-original.csv --revised-budget output/month-close-revised.csv --annual-targets examples/annual-targets.csv --close-month 2027-01 --output output/month-close-ledger.md
+```
+
+```text
+The 2027-01 group sales were CAD 518.77 below the approved budget.
+Open output/month-close-ledger.md.
+```
 
 ## Budget a renovation by date
 
