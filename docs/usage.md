@@ -58,6 +58,7 @@ Use `--plan-year 2027` to add `budget_month`, `series`, `budget_gap_cad`, and `b
 Use `--details` to see how the tool calculates the store and Ontario shares. The explanation stays on screen. `> store-budget.csv` saves only the CSV.
 
 For a real dataset, [run the Austin beverage receipts example](case-austin-receipts.md#use-the-bundled-receipts).
+Another worked case [compares Australia's cafe and restaurant sales with Ontario's](case-australia-cafes.md#run-the-budget).
 
 ## Budget by days open
 
