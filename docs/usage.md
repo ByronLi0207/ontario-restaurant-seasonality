@@ -335,6 +335,17 @@ The 2027-01 group sales were CAD 518.77 below the approved budget.
 Open output/month-close-ledger.md.
 ```
 
+Use `Posting Period` for a monthly ledger export such as the [sample posted sales](../examples/month-close-posting-period.csv), with one CAD net sales total per location and calendar month and period labels such as `Jan 2027`. The tool uses `Posting Period` only when `Business Date`, `Date`, and `Month` are absent.
+
+```sh
+python3 -m data_report.pos_budget examples/month-close-posting-period.csv --store-roster examples/month-close-stores.csv --approved-budget examples/location-budget-original.csv --revised-budget output/month-close-revised.csv --annual-targets examples/annual-targets.csv --close-month 2027-01 --output output/month-close-posted.md
+```
+
+```text
+The 2027-01 group sales were CAD 1,275.56 below the approved budget.
+Open output/month-close-posted.md.
+```
+
 ## Budget a renovation by date
 
 Use a dated calendar when two schedules with the same number of open days have a different mix of weekdays. The [synthetic renovation calendar](../examples/renovation-calendar.csv) keeps 16 days open at `NL-017` in February 2027. It closes for renovation from February 8 through 16. The existing monthly plan also allows 16 open days.

@@ -119,6 +119,37 @@ def test_month_close_accepts_monthly_actuals_from_the_ledger(close_inputs):
     assert "| 2,200.50 | 12,150.00 | 12,199.50 |" in report
 
 
+@pytest.mark.parametrize("include_month", [False, True], ids=["posting-period", "prefer-month"])
+def test_month_close_accepts_posting_period_export(close_inputs, include_month):
+    header = ["Location", "Posting Period", "Net Sales (CAD)"]
+    rows = [
+        ("0017", "Jan 2026", "1,000.25", "2026-01"),
+        ("0017", "Feb 2026", "1,200.25", "2026-02"),
+        ("B-03", "Jan 2026", "1100", "2026-01"),
+        ("B-03", "Feb 2026", "2600", "2026-02"),
+        ("0017", "Mar 2026", "999999", "2026-03"),
+        ("0017", "Feb 2025", "999999", "2025-02"),
+    ]
+    if include_month:
+        header.append("Month")
+        records = [(store, "Dec 2030", sales, month) for store, _, sales, month in rows]
+    else:
+        records = [row[:3] for row in rows]
+    with (close_inputs / "actuals.csv").open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(header)
+        writer.writerows(records)
+
+    result = _close(close_inputs, "--output", "posted-close.md")
+
+    assert result.returncode == 0, result.stderr
+    assert "CAD 1,400.25 above the approved budget" in result.stdout
+    report = (close_inputs / "posted-close.md").read_text(encoding="utf-8")
+    assert "- Monthly actuals from actuals.csv" in report
+    assert "| 1,200.25 | 1,300.00 | -99.75 |" in report
+    assert "| 2,200.50 | 12,150.00 | 12,199.50 |" in report
+
+
 def test_month_close_monthly_actuals_keep_cents_and_store_names_in_bom_crlf_export(close_inputs):
     _save(close_inputs, "actuals.csv", (
         'Location ID,Month,Net Sales (CAD)\r\n'

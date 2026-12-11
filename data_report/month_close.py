@@ -55,8 +55,8 @@ def _read_roster(path):
 def _read_actuals(path, targets, close):
     with _csv_input(path) as (records, head, header):
         store = _column_from(header, head, "Store ID", "Location ID", "Location")
-        date_column = _column_from(header, head, "Business Date", "Date", "Month")
-        monthly = _header_name(header[date_column]) == "month"
+        date_column = _column_from(header, head, "Business Date", "Date", "Month", "Posting Period")
+        monthly = _header_name(header[date_column]) in {"month", "posting_period"}
         amount = _column_from(header, head, *_NET_SALES_HEADERS)
         actuals = {key: {} for key in targets}
         seen = set()
